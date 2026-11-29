@@ -1,4 +1,4 @@
-import { Quaternion } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ACTION_TRAJECTORIES, interpolatePoseSlerp } from '../../data/actionTrajectories';
 import { PRESET_POSES } from '../../data/presetPoses';
@@ -304,8 +304,10 @@ describe('Flagship Upgrade Suite', () => {
       const dL = k.joints.wrist_L.distalWorldPosition;
       const wR = k.joints.wrist_R.worldPosition;
       const dR = k.joints.wrist_R.distalWorldPosition;
-      const gL = [wL[0] + (dL[0] - wL[0]) * 0.45, wL[1] + (dL[1] - wL[1]) * 0.45, wL[2] + (dL[2] - wL[2]) * 0.45];
-      const gR = [wR[0] + (dR[0] - wR[0]) * 0.45, wR[1] + (dR[1] - wR[1]) * 0.45, wR[2] + (dR[2] - wR[2]) * 0.45];
+      const offL = new Vector3(0, 0, 0.02).applyQuaternion(new Quaternion(...k.joints.wrist_L.worldQuaternion));
+      const offR = new Vector3(0, 0, 0.02).applyQuaternion(new Quaternion(...k.joints.wrist_R.worldQuaternion));
+      const gL = [wL[0] + (dL[0] - wL[0]) * 0.5 + offL.x, wL[1] + (dL[1] - wL[1]) * 0.5 + offL.y, wL[2] + (dL[2] - wL[2]) * 0.5 + offL.z];
+      const gR = [wR[0] + (dR[0] - wR[0]) * 0.5 + offR.x, wR[1] + (dR[1] - wR[1]) * 0.5 + offR.y, wR[2] + (dR[2] - wR[2]) * 0.5 + offR.z];
       return {
         k,
         gMid: [(gL[0] + gR[0]) * 0.5, (gL[1] + gR[1]) * 0.5, (gL[2] + gR[2]) * 0.5],
@@ -487,4 +489,64 @@ describe('Flagship Upgrade Suite', () => {
     expect(overErr).toBeLessThan(0.025);
     expect(overPose.shoulder_L.flexion).toBeGreaterThan(90);
   });
+
+  it('keeps stance width constant (dx < 1.5cm), soles flat, and pull-up/pulldown grips overhand', () => {
+    const sampleT = [0, 0.25, 0.5, 0.75, 1];
+    const span = (arr: number[]) => Math.max(...arr) - Math.min(...arr);
+
+    const bilateralStanceIds = [
+      'barbell_squat_bottom',
+      'barbell_front_squat_bottom',
+      'sumo_deadlift_start',
+      'romanian_deadlift',
+      'conventional_deadlift_start',
+      'bent_over_barbell_row',
+      'asian_deep_squat',
+      'standing_forward_fold',
+      'warrior_two',
+    ];
+    for (const id of bilateralStanceIds) {
+      const traj = ACTION_TRAJECTORIES[id].keyframes;
+      const axL = sampleT.map((t) => computeKinematics(interpolatePoseSlerp(traj, t), 1.75, null, id).joints.ankle_L.worldPosition[0]);
+      expect(span(axL)).toBeLessThan(0.015);
+      for (const t of sampleT) {
+        const kin = computeKinematics(interpolatePoseSlerp(traj, t), 1.75, null, id);
+        for (const side of ['ankle_L', 'ankle_R'] as const) {
+          const q = new Quaternion(...kin.joints[side].worldQuaternion);
+          const latY = Math.abs(new Vector3(1, 0, 0).applyQuaternion(q).y);
+          const fwdY = Math.abs(new Vector3(0, 0, 1).applyQuaternion(q).y);
+          expect(latY).toBeLessThan(0.12);
+          expect(fwdY).toBeLessThan(0.12);
+        }
+      }
+    }
+
+    for (const id of ['pull_up_peak', 'wide_grip_lat_pulldown']) {
+      const traj = ACTION_TRAJECTORIES[id].keyframes;
+      for (const t of sampleT) {
+        const kin = computeKinematics(interpolatePoseSlerp(traj, t), 1.75, null, id);
+        const wL = kin.joints.wrist_L;
+        const wR = kin.joints.wrist_R;
+        const offL = new Vector3(0, 0, 0.02).applyQuaternion(new Quaternion(...wL.worldQuaternion));
+        const offR = new Vector3(0, 0, 0.02).applyQuaternion(new Quaternion(...wR.worldQuaternion));
+        const gL = new Vector3(
+          wL.worldPosition[0] + (wL.distalWorldPosition[0] - wL.worldPosition[0]) * 0.5 + offL.x,
+          wL.worldPosition[1] + (wL.distalWorldPosition[1] - wL.worldPosition[1]) * 0.5 + offL.y,
+          wL.worldPosition[2] + (wL.distalWorldPosition[2] - wL.worldPosition[2]) * 0.5 + offL.z
+        );
+        const gR = new Vector3(
+          wR.worldPosition[0] + (wR.distalWorldPosition[0] - wR.worldPosition[0]) * 0.5 + offR.x,
+          wR.worldPosition[1] + (wR.distalWorldPosition[1] - wR.worldPosition[1]) * 0.5 + offR.y,
+          wR.worldPosition[2] + (wR.distalWorldPosition[2] - wR.worldPosition[2]) * 0.5 + offR.z
+        );
+        const barDir = gL.clone().sub(gR).normalize();
+        const qW = new Quaternion(...wL.worldQuaternion);
+        const kDot = Math.abs(new Vector3(1, 0, 0).applyQuaternion(qW).dot(barDir));
+        const palmZ = new Vector3(0, 0, 1).applyQuaternion(qW).z;
+        expect(kDot).toBeGreaterThanOrEqual(0.85);
+        expect(palmZ).toBeGreaterThan(0.7);
+      }
+    }
+  });
 });
+

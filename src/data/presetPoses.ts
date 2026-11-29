@@ -56,10 +56,12 @@ export const PRESET_POSES: PresetPose[] = [
       shoulder_R: { flexion: 48, abduction: 10, rotation: 0 },
       elbow_L: { flexion: 25, abduction: 0, rotation: -165 },
       elbow_R: { flexion: 25, abduction: 0, rotation: -165 },
-      hip_L: { flexion: 25, abduction: 5, rotation: 0 },
-      hip_R: { flexion: 25, abduction: 5, rotation: 0 },
+      hip_L: { flexion: 25, abduction: 5.25, rotation: 0 },
+      hip_R: { flexion: 25, abduction: 5.25, rotation: 0 },
       knee_L: { flexion: 15, abduction: 0, rotation: 0 },
       knee_R: { flexion: 15, abduction: 0, rotation: 0 },
+      ankle_L: { flexion: 10, abduction: -5, rotation: 0 },
+      ankle_R: { flexion: 10, abduction: -5, rotation: 0 },
     }),
     forces: [
       {

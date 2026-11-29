@@ -359,10 +359,13 @@ export function computeKinematics(
 
   const getGripPoint = (side: 'L' | 'R'): Vec3 => {
     const j = joints[side === 'L' ? 'wrist_L' : 'wrist_R'];
+    const palmOffset = new Vector3(0, 0, 0.02 * scale).applyQuaternion(
+      new Quaternion(...j.worldQuaternion)
+    );
     return [
-      j.worldPosition[0] + (j.distalWorldPosition[0] - j.worldPosition[0]) * 0.45,
-      j.worldPosition[1] + (j.distalWorldPosition[1] - j.worldPosition[1]) * 0.45,
-      j.worldPosition[2] + (j.distalWorldPosition[2] - j.worldPosition[2]) * 0.45,
+      j.worldPosition[0] + (j.distalWorldPosition[0] - j.worldPosition[0]) * 0.5 + palmOffset.x,
+      j.worldPosition[1] + (j.distalWorldPosition[1] - j.worldPosition[1]) * 0.5 + palmOffset.y,
+      j.worldPosition[2] + (j.distalWorldPosition[2] - j.worldPosition[2]) * 0.5 + palmOffset.z,
     ];
   };
 
@@ -382,6 +385,11 @@ export function computeKinematics(
   let shiftX = 0;
   let shiftZ = 0;
 
+  const neutralPelvisX = getOffsetAxis('pelvis', 0);
+  const neutralAnkleLX =
+    neutralPelvisX + getOffsetAxis('hip_L', 0) + getOffsetAxis('knee_L', 0) + getOffsetAxis('ankle_L', 0);
+  const neutralAnkleRX =
+    neutralPelvisX + getOffsetAxis('hip_R', 0) + getOffsetAxis('knee_R', 0) + getOffsetAxis('ankle_R', 0);
   const neutralPelvisZ = getOffsetAxis('pelvis', 2);
   const neutralAnkleLZ =
     neutralPelvisZ + getOffsetAxis('hip_L', 2) + getOffsetAxis('knee_L', 2) + getOffsetAxis('ankle_L', 2);
@@ -409,8 +417,10 @@ export function computeKinematics(
     const aR = joints.ankle_R.worldPosition;
     let plantedZ: number;
     if (activePresetId && PLANTED_LEFT_FOOT_PRESETS.has(activePresetId)) {
+      shiftX = neutralAnkleLX - aL[0];
       plantedZ = aL[2];
     } else if (activePresetId && PLANTED_RIGHT_FOOT_PRESETS.has(activePresetId)) {
+      shiftX = neutralAnkleRX - aR[0];
       plantedZ = aR[2];
     } else if (activePresetId && MID_FOOT_CENTERED_PRESETS.has(activePresetId)) {
       plantedZ = (aL[2] + aR[2]) * 0.5;

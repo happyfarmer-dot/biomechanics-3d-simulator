@@ -118,11 +118,11 @@ function lerpVec3(a: Vec3, b: Vec3, t: number): Vector3 {
 
 const GRIP_FLEX_ANGLES: Record<
   Exclude<HandGripMode, 'open'>,
-  { finger: [number, number, number]; thumbX: number; thumbOppZ: number; thumbIp: number }
+  { finger: [number, number, number]; thumbX: number; thumbYawY: number; thumbIpZ: number; thumbIpX: number }
 > = {
-  bar: { finger: [-68, -82, -52], thumbX: -38, thumbOppZ: 42, thumbIp: -52 },
-  fist: { finger: [-82, -95, -65], thumbX: -45, thumbOppZ: 48, thumbIp: -58 },
-  ball: { finger: [-36, -42, -26], thumbX: -22, thumbOppZ: 26, thumbIp: -25 },
+  bar: { finger: [-88, -104, -76], thumbX: -22, thumbYawY: -58, thumbIpZ: 42, thumbIpX: 24 },
+  fist: { finger: [-95, -110, -82], thumbX: -28, thumbYawY: -65, thumbIpZ: 48, thumbIpX: 28 },
+  ball: { finger: [-46, -54, -36], thumbX: -18, thumbYawY: -32, thumbIpZ: 22, thumbIpX: 10 },
 };
 
 const ALL_FINGERS: FingerName[] = ['first', 'second', 'third', 'fourth', 'fifth'];
@@ -154,17 +154,28 @@ export function computeHandPhalanxTransforms(
       const mcp = lerpVec3(rest.metacarpal, rest.proximal, 0.58);
 
       if (finger === 'first') {
+        const cmc = lerpVec3(rest.metacarpal, rest.proximal, 0.25);
         const ip = lerpVec3(rest.proximal, rest.distal, 0.55);
         const q1 = new Quaternion().setFromEuler(
-          new Euler(spec.thumbX * DEG2RAD, 0, -sideSign * spec.thumbOppZ * DEG2RAD, 'ZXY')
+          new Euler(
+            spec.thumbX * DEG2RAD,
+            sideSign * spec.thumbYawY * DEG2RAD,
+            sideSign * 18 * DEG2RAD,
+            'YXZ'
+          )
         );
         const q2 = new Quaternion().setFromEuler(
-          new Euler(spec.thumbIp * DEG2RAD, 0, 0, 'ZXY')
+          new Euler(
+            spec.thumbIpX * DEG2RAD,
+            sideSign * -22 * DEG2RAD,
+            sideSign * spec.thumbIpZ * DEG2RAD,
+            'ZXY'
+          )
         );
         const q12 = q1.clone().multiply(q2);
 
-        const pPos = mcp.clone().add(vP.clone().sub(mcp).applyQuaternion(q1));
-        const ipWorld = mcp.clone().add(ip.clone().sub(mcp).applyQuaternion(q1));
+        const pPos = cmc.clone().add(vP.clone().sub(cmc).applyQuaternion(q1));
+        const ipWorld = cmc.clone().add(ip.clone().sub(cmc).applyQuaternion(q1));
         const dPos = ipWorld.clone().add(vD.clone().sub(ip).applyQuaternion(q12));
 
         result[`${side}_${finger}_proximal`] = {

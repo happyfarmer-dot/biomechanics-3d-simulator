@@ -110,7 +110,7 @@ export const SKELETON_CONFIG: Record<JointId, JointConfig> = {
     massRatio: 0.0187,
     comRatio: 0.43,
     boneRadius: 0.022,
-    romLimits: { flexion: [0, 145], abduction: [-10, 10], rotation: [-175, 15] },
+    romLimits: { flexion: [0, 145], abduction: [-10, 10], rotation: [-180, 15] },
   },
   wrist_L: {
     id: 'wrist_L',
@@ -145,7 +145,7 @@ export const SKELETON_CONFIG: Record<JointId, JointConfig> = {
     massRatio: 0.0187,
     comRatio: 0.43,
     boneRadius: 0.022,
-    romLimits: { flexion: [0, 145], abduction: [-10, 10], rotation: [-175, 15] },
+    romLimits: { flexion: [0, 145], abduction: [-10, 10], rotation: [-180, 15] },
   },
   wrist_R: {
     id: 'wrist_R',
@@ -191,7 +191,7 @@ export const SKELETON_CONFIG: Record<JointId, JointConfig> = {
     massRatio: 0.0143,
     comRatio: 0.5,
     boneRadius: 0.022,
-    romLimits: { flexion: [-20, 50], abduction: [-20, 30], rotation: [-15, 15] },
+    romLimits: { flexion: [-38, 50], abduction: [-20, 30], rotation: [-15, 15] },
   },
 
   // Right Lower Limb (-X)
@@ -226,7 +226,7 @@ export const SKELETON_CONFIG: Record<JointId, JointConfig> = {
     massRatio: 0.0143,
     comRatio: 0.5,
     boneRadius: 0.022,
-    romLimits: { flexion: [-20, 50], abduction: [-20, 30], rotation: [-15, 15] },
+    romLimits: { flexion: [-38, 50], abduction: [-20, 30], rotation: [-15, 15] },
   },
 };
 
