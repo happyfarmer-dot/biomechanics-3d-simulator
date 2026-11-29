@@ -19,6 +19,7 @@ import { calibrateSkeletonFromScene } from '../../engine/calibrateSkeleton';
 import {
   applyGpuDqsToMaterial,
   createGpuDqsUniforms,
+  updateGpuDqsHandCurl,
   updateGpuDqsUniforms,
 } from '../../engine/gpuDqsShader';
 import { computeClavicleWorldState, computeForearmTwistState } from '../../engine/kinematics';
@@ -414,6 +415,7 @@ function RealAnatomyModel({
     radRState,
   } = useMemo(() => {
     updateGpuDqsUniforms(gpuDqsUniforms, kinematics, calibration.restPositions, hScale, pose);
+    updateGpuDqsHandCurl(gpuDqsUniforms, calibration.restPositions, activePresetId);
     buildJointDualQuaternions(kinematics, calibration.restPositions, hScale, pose);
 
     const clavL = computeClavicleWorldState(
