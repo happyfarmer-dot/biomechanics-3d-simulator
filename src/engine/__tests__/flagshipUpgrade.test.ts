@@ -393,23 +393,36 @@ describe('Flagship Upgrade Suite', () => {
     noTwistPose.elbow_L = { flexion: 90, abduction: 0, rotation: 0 };
     const noTwistKin = computeKinematics(noTwistPose, 1.75);
 
-    const hingeState = computeForearmTwistState('L', pose, kin, 0);
-    const midState = computeForearmTwistState('L', pose, kin, 0.5);
-    const radiusState = computeForearmTwistState('L', pose, kin, 0.55);
-    const fullState = computeForearmTwistState('L', pose, kin, 1.0);
+    const elRest: [number, number, number] = [0.228, 1.125, -0.0265];
+    const wrRest: [number, number, number] = [0.271, 0.870, 0.0155];
+    const hingeState = computeForearmTwistState('L', pose, kin, 0, elRest, wrRest);
+    const midState = computeForearmTwistState('L', pose, kin, 0.5, elRest, wrRest);
+    const radiusState = computeForearmTwistState('L', pose, kin, 0.55, elRest, wrRest);
+    const fullState = computeForearmTwistState('L', pose, kin, 1.0, elRest, wrRest);
 
-    // Ulna (fraction=0) matches pure elbow flexion with 0 axial pronation
+    // Ulna (fraction=0) stays close to pure elbow flexion (only a small swing re-aligning the tilted forearm axis)
     const qHinge = new Quaternion(...hingeState.worldQuaternion);
     const qNoTwist = new Quaternion(...noTwistKin.joints.elbow_L.worldQuaternion);
-    expect(qHinge.angleTo(qNoTwist)).toBeLessThan(1e-4);
+    expect(qHinge.angleTo(qNoTwist) * (180 / Math.PI)).toBeLessThan(40);
 
-    // Mid-forearm carries ~80° twist (~half of -160°) relative to hinge
+    // Mid-forearm carries ~half the twist relative to hinge, radius ~55%, full = elbow joint
     const qMid = new Quaternion(...midState.worldQuaternion);
     const qRadius = new Quaternion(...radiusState.worldQuaternion);
     const qFull = new Quaternion(...fullState.worldQuaternion);
-    expect(qHinge.angleTo(qMid) * (180 / Math.PI)).toBeCloseTo(80, 0);
-    expect(qHinge.angleTo(qRadius) * (180 / Math.PI)).toBeCloseTo(88, 0);
-    expect(qHinge.angleTo(qFull) * (180 / Math.PI)).toBeCloseTo(160, 0);
+    const qElbow = new Quaternion(...kin.joints.elbow_L.worldQuaternion);
+    expect(qFull.angleTo(qElbow)).toBeLessThan(1e-5);
+    const full = qHinge.angleTo(qFull) * (180 / Math.PI);
+    expect(full).toBeGreaterThan(150);
+    expect(qHinge.angleTo(qMid) * (180 / Math.PI)).toBeCloseTo(full * 0.5, 0);
+    expect(qHinge.angleTo(qRadius) * (180 / Math.PI)).toBeCloseTo(full * 0.55, 0);
+
+    // Every partial state maps the rest forearm axis exactly onto the posed elbow -> wrist segment
+    const restAxis = new Vector3(wrRest[0] - elRest[0], wrRest[1] - elRest[1], wrRest[2] - elRest[2]).normalize();
+    for (const st of [hingeState, midState, radiusState, fullState]) {
+      const mapped = restAxis.clone().applyQuaternion(new Quaternion(...st.worldQuaternion));
+      const fullMapped = restAxis.clone().applyQuaternion(qElbow);
+      expect(mapped.angleTo(fullMapped)).toBeLessThan(1e-4);
+    }
   });
 
   it('maintains midfoot CoM balance and flat toes across standing squat/hinge exercises and autoBalanceStanding', () => {

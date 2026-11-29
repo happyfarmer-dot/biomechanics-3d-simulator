@@ -435,8 +435,22 @@ function RealAnatomyModel({
       hScale
     );
 
-    const ulnaL = computeForearmTwistState('L', pose, kinematics, 0);
-    const ulnaR = computeForearmTwistState('R', pose, kinematics, 0);
+    const ulnaL = computeForearmTwistState(
+      'L',
+      pose,
+      kinematics,
+      0,
+      calibration.restPositions.elbow_L,
+      calibration.restPositions.wrist_L
+    );
+    const ulnaR = computeForearmTwistState(
+      'R',
+      pose,
+      kinematics,
+      0,
+      calibration.restPositions.elbow_R,
+      calibration.restPositions.wrist_R
+    );
     const radL = computeForearmTwistState(
       'L',
       pose,

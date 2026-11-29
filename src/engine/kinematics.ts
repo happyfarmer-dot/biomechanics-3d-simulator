@@ -483,9 +483,23 @@ export function computeClavicleWorldState(
   };
 }
 
+const _fwAxis = new Vector3();
+const _fwTwist = new Quaternion();
+const _fwIdentity = new Quaternion();
+
 /**
  * Computes progressive forearm pronation/supination state between elbow hinge (fraction = 0, ulna)
  * and distal forearm / wrist entry (fraction = 1.0, full elbow.rotation).
+ *
+ * The elbow joint applies `rotation` about its local Y axis, but the real forearm (elbow → wrist)
+ * is tilted ~13° from vertical (carrying angle + forward tilt). Simply dropping the Y rotation for
+ * the ulna/hinge therefore swung the ulna, radius and proximal forearm muscles 6–9 cm off the actual
+ * elbow → wrist line whenever the forearm was pronated (e.g. -90° overhand grips).
+ *
+ * Instead we swing-twist decompose the local Y rotation about the REST forearm axis and only remove
+ * (1 - fraction) of the TWIST part. Every partial state therefore maps the rest forearm axis exactly
+ * onto the current elbow → wrist segment, so bones and muscles stay glued to the forearm at any
+ * pronation/flexion, while the axial twist still progresses 0% → 100% from elbow to wrist.
  */
 export function computeForearmTwistState(
   side: 'L' | 'R',
@@ -495,25 +509,40 @@ export function computeForearmTwistState(
   elbowRestPos?: Vec3,
   wristRestPos?: Vec3
 ): { worldPosition: Vec3; worldQuaternion: Quat; restPosition: Vec3 } {
-  const shId: JointId = side === 'L' ? 'shoulder_L' : 'shoulder_R';
   const elId: JointId = side === 'L' ? 'elbow_L' : 'elbow_R';
   const wrId: JointId = side === 'L' ? 'wrist_L' : 'wrist_R';
 
-  const shState = kinematics.joints[shId];
   const elState = kinematics.joints[elId];
   const wrState = kinematics.joints[wrId];
   const elAngles = pose[elId] ?? { flexion: 0, abduction: 0, rotation: 0 };
 
   const t = Math.max(0, Math.min(1, fraction));
-  const twistEuler = anatomicalToEuler(elId, {
-    flexion: elAngles.flexion,
-    abduction: elAngles.abduction,
-    rotation: elAngles.rotation * t,
-  });
 
-  const shQuat = new Quaternion(...shState.worldQuaternion);
-  const twistQuat = localEulerToQuaternion(twistEuler);
-  const worldQuat = shQuat.multiply(twistQuat);
+  // Rest forearm axis in elbow-local frame (rest joint frames are identity-aligned with world)
+  if (elbowRestPos && wristRestPos) {
+    _fwAxis.set(
+      wristRestPos[0] - elbowRestPos[0],
+      wristRestPos[1] - elbowRestPos[1],
+      wristRestPos[2] - elbowRestPos[2]
+    );
+  } else {
+    _fwAxis.set(...SKELETON_CONFIG[wrId].offsetRatio);
+  }
+  if (_fwAxis.lengthSq() < 1e-10) _fwAxis.set(0, -1, 0);
+  _fwAxis.normalize();
+
+  // Local axial rotation Ry(θ) and its twist component about the rest forearm axis
+  const yRad = anatomicalToEuler(elId, elAngles).y;
+  const sinH = Math.sin(yRad * 0.5);
+  const cosH = Math.cos(yRad * 0.5);
+  const proj = sinH * _fwAxis.y; // (0, sinH, 0) · axis
+  _fwTwist.set(proj * _fwAxis.x, proj * _fwAxis.y, proj * _fwAxis.z, cosH);
+  if (_fwTwist.lengthSq() < 1e-12) _fwTwist.identity();
+  _fwTwist.normalize();
+
+  // Partial state = full elbow * twist^-(1 - t)
+  const removeTwist = _fwIdentity.identity().clone().slerp(_fwTwist.clone().invert(), 1 - t);
+  const worldQuat = new Quaternion(...elState.worldQuaternion).multiply(removeTwist).normalize();
 
   const elPos = elState.worldPosition;
   const wrPos = wrState.worldPosition;
