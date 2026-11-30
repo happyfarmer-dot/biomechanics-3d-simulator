@@ -494,11 +494,21 @@ function computeShoulderAxillaWeightField(
   const cz = sh[2] + abz * tSeg;
   const dHumerus = Math.hypot(vx - cx, vy - cy, vz - cz);
   const wArm =
-    Math.exp(-Math.pow(dHumerus / 0.115, 2)) *
+    Math.exp(-Math.pow(dHumerus / SKIN_TUNING.gaussian, 2)) *
     smoothstep(sh[1] - 0.24, sh[1] - 0.01, vy) *
     smoothstep(sx * 0.28, sx * 0.90, absX);
   return makePair('thorax', shId, wArm);
 }
+
+/** Tunable skinning blend-band widths (metres). Exported so audits can sweep them. */
+export const SKIN_TUNING = {
+  kneeBand: 0.14,
+  elbowBand: 0.055,
+  hipTop: 0.07,
+  hipBottom: 0.24,
+  ankleBand: 0.025,
+  gaussian: 0.13,
+};
 
 function computeVertexJointPairAndWeight(
   vx: number,
@@ -509,8 +519,9 @@ function computeVertexJointPairAndWeight(
   meshNameLower: string = '',
   isMedialOriginMesh: boolean = false
 ): VertexBonePair {
-  const TRANSITION_M = 0.055; // strict ±5.5cm transition band for knee & elbow hinge
-  const DISTAL_TRANSITION_M = 0.025; // strict ±2.5cm transition band for wrist & ankle
+  const TRANSITION_M = SKIN_TUNING.kneeBand; // transition band for knee
+  const ELBOW_TRANSITION_M = SKIN_TUNING.elbowBand; // transition band for elbow hinge
+  const DISTAL_TRANSITION_M = SKIN_TUNING.ankleBand; // strict ±2.5cm transition band for wrist & ankle
 
   if (zone === 'leg_L' || zone === 'leg_R') {
     const side = zone === 'leg_L' ? 'L' : 'R';
@@ -528,8 +539,8 @@ function computeVertexJointPairAndWeight(
     }
 
     // 1. Pelvic-Hip gluteal origin pinning with smooth 19cm transition
-    if (vy >= hipY - 0.15) {
-      const wHip = smoothstep(hipY + 0.04, hipY - 0.15, vy);
+    if (vy >= hipY - SKIN_TUNING.hipBottom) {
+      const wHip = smoothstep(hipY + SKIN_TUNING.hipTop, hipY - SKIN_TUNING.hipBottom, vy);
       return makePair('pelvis', hipId, wHip);
     }
 
@@ -568,14 +579,14 @@ function computeVertexJointPairAndWeight(
       isRotatorCuff ||
       isAxillaMuscle ||
       isMedialOriginMesh ||
-      (absX < sx - 0.02 && vy > el[1] + TRANSITION_M)
+      (absX < sx - 0.02 && vy > el[1] + ELBOW_TRANSITION_M)
     ) {
       return computeShoulderAxillaWeightField(vx, vy, vz, side, r, meshNameLower);
     }
 
     // 2. Upper arm into pure flexion/abduction elbow hinge (zero axial twist at elbow crease)
-    if (vy >= el[1] - TRANSITION_M) {
-      const wHinge = smoothstep(el[1] + TRANSITION_M, el[1] - TRANSITION_M, vy);
+    if (vy >= el[1] - ELBOW_TRANSITION_M) {
+      const wHinge = smoothstep(el[1] + ELBOW_TRANSITION_M, el[1] - ELBOW_TRANSITION_M, vy);
       return {
         jAIdx: JOINT_TO_INDEX[shId],
         jBIdx: elbowHingeIdx,
@@ -586,9 +597,9 @@ function computeVertexJointPairAndWeight(
     }
 
     // 3. Progressive forearm pronation/supination: 0% at elbow_hinge -> 50% at forearm_mid -> 100% at wrist entry
-    const midForearmY = (el[1] - TRANSITION_M + wr[1] + DISTAL_TRANSITION_M) * 0.5;
+    const midForearmY = (el[1] - ELBOW_TRANSITION_M + wr[1] + DISTAL_TRANSITION_M) * 0.5;
     if (vy >= midForearmY) {
-      const wMid = smoothstep(el[1] - TRANSITION_M, midForearmY, vy);
+      const wMid = smoothstep(el[1] - ELBOW_TRANSITION_M, midForearmY, vy);
       return {
         jAIdx: elbowHingeIdx,
         jBIdx: forearmMidIdx,
@@ -1002,8 +1013,7 @@ export function buildJointDualQuaternions(
     thorax,
     restJointPositions.shoulder_L,
     restJointPositions.thorax,
-    hScale
-  );
+    hScale, 'gh');
   writeBoneDQ(
     CLAVICLE_L_INDEX,
     clavL.worldQuaternion[0],
@@ -1021,8 +1031,7 @@ export function buildJointDualQuaternions(
     thorax,
     restJointPositions.shoulder_R,
     restJointPositions.thorax,
-    hScale
-  );
+    hScale, 'gh');
   writeBoneDQ(
     CLAVICLE_R_INDEX,
     clavR.worldQuaternion[0],

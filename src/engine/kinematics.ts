@@ -437,6 +437,11 @@ export function computeKinematics(
   return { joints };
 }
 
+export const SCAPULA_TUNING = {
+  maxDeg: { sc: 17, gh: 40 },
+  rate: { sc: 0.17, gh: 0.4 },
+};
+
 /**
  * Scapulohumeral Rhythm (classic ~2:1 approximation):
  * When shoulder abduction or flexion exceeds 30 deg, the clavicle/scapula
@@ -448,11 +453,12 @@ export function computeClavicleWorldState(
   thorax: JointWorldState,
   shoulderRestPos: Vec3,
   thoraxRestPos?: Vec3,
-  hScale: number = 1
+  hScale: number = 1,
+  pivot: 'sc' | 'gh' = 'sc'
 ): { worldPosition: Vec3; worldQuaternion: Quat; restPosition: Vec3 } {
   const shAngles = pose[`shoulder_${side}` as JointId];
   const excess = Math.max(0, Math.max(shAngles.abduction, shAngles.flexion) - 30);
-  const clavDeg = Math.min(28, excess * 0.28);
+  const clavDeg = Math.min(SCAPULA_TUNING.maxDeg[pivot], excess * SCAPULA_TUNING.rate[pivot]);
   const sign = side === 'L' ? 1 : -1;
 
   const thoraxQuat = new Quaternion(...thorax.worldQuaternion);
@@ -461,7 +467,12 @@ export function computeClavicleWorldState(
   const worldQuat = thoraxQuat.clone().multiply(localQuat);
 
   // Sternoclavicular pivot near medial clavicle
-  const pivotRest: Vec3 = [sign * 0.025, shoulderRestPos[1] + 0.015, shoulderRestPos[2] + 0.02];
+  // 'sc': sternoclavicular pivot (clavicle bone). 'gh': glenohumeral centre (scapula bone + scapular/rotator-cuff
+  // muscles) so the glenoid stays seated on the humeral head instead of swinging ~7 cm about the SC joint.
+  const pivotRest: Vec3 =
+    pivot === 'gh'
+      ? [shoulderRestPos[0], shoulderRestPos[1], shoulderRestPos[2]]
+      : [sign * 0.025, shoulderRestPos[1] + 0.015, shoulderRestPos[2] + 0.02];
   const tRestX = thoraxRestPos ? thoraxRestPos[0] : 0;
   const tRestY = thoraxRestPos ? thoraxRestPos[1] : 1.239;
   const tRestZ = thoraxRestPos ? thoraxRestPos[2] : 0;

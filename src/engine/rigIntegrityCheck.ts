@@ -173,8 +173,7 @@ export function runRigIntegrityCheck(
               kin.joints.thorax,
               restJoints[`shoulder_${side}`],
               restJoints.thorax,
-              1
-            );
+              1, 'gh');
             pJoint.set(...clav.worldPosition);
             qJoint.set(...clav.worldQuaternion);
             rJ = clav.restPosition;

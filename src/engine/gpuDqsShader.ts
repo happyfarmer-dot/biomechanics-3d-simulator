@@ -124,8 +124,7 @@ export function updateGpuDqsUniforms(
     thoraxState,
     restPositions.shoulder_L,
     restPositions.thorax,
-    hScale
-  );
+    hScale, 'gh');
   _wq.set(...clavL.worldQuaternion);
   writeDqToUniform(CLAVICLE_L_BONE_INDEX, _wq, clavL.worldPosition, clavL.restPosition, hScale, realArr, dualArr);
 
@@ -135,8 +134,7 @@ export function updateGpuDqsUniforms(
     thoraxState,
     restPositions.shoulder_R,
     restPositions.thorax,
-    hScale
-  );
+    hScale, 'gh');
   _wq.set(...clavR.worldQuaternion);
   writeDqToUniform(CLAVICLE_R_BONE_INDEX, _wq, clavR.worldPosition, clavR.restPosition, hScale, realArr, dualArr);
 

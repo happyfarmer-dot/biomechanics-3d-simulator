@@ -121,6 +121,8 @@ interface BoneBinding {
   mesh: Mesh;
   jointId: JointId;
   clavicleSide?: 'L' | 'R';
+  /** scapula/acromion/coracoid follow the glenohumeral-pivot scapula state; clavicle follows the SC-pivot state */
+  scapulaGh?: boolean;
   forearmRole?: { side: 'L' | 'R'; kind: 'ulna' | 'radius' };
   handKey?: string;
   localOffset: Vec3;
@@ -294,6 +296,7 @@ function RealAnatomyModel({
         const isClavicleOrScapula =
           kind === 'bone' && CLAVICLE_SCAPULA_KEYWORDS.some((kw) => nl.includes(kw));
         let clavicleSide: 'L' | 'R' | undefined;
+        let scapulaGh = false;
         let forearmRole: { side: 'L' | 'R'; kind: 'ulna' | 'radius' } | undefined;
         let restAnchor: Vec3 = calibration.restPositions[jointId];
 
@@ -301,7 +304,10 @@ function RealAnatomyModel({
           clavicleSide = normX >= 0 ? 'L' : 'R';
           const shRest = calibration.restPositions[`shoulder_${clavicleSide}` as JointId];
           const sign = clavicleSide === 'L' ? 1 : -1;
-          restAnchor = [sign * 0.025, shRest[1] + 0.015, shRest[2] + 0.02];
+          scapulaGh = !nl.includes('clavic');
+          restAnchor = scapulaGh
+            ? [shRest[0], shRest[1], shRest[2]]
+            : [sign * 0.025, shRest[1] + 0.015, shRest[2] + 0.02];
         } else if (kind === 'bone' && (nl.includes('ulna') || nl.includes('radius'))) {
           const fSide: 'L' | 'R' = jointId.endsWith('_R')
             ? 'R'
@@ -349,6 +355,7 @@ function RealAnatomyModel({
           mesh: cloned,
           jointId,
           clavicleSide,
+          scapulaGh,
           forearmRole,
           handKey,
           localOffset,
@@ -409,6 +416,8 @@ function RealAnatomyModel({
     strains,
     clavLState,
     clavRState,
+    scapLState,
+    scapRState,
     ulnaLState,
     ulnaRState,
     radLState,
@@ -433,6 +442,25 @@ function RealAnatomyModel({
       calibration.restPositions.shoulder_R,
       calibration.restPositions.thorax,
       hScale
+    );
+
+    const scapL = computeClavicleWorldState(
+      'L',
+      pose,
+      kinematics.joints.thorax,
+      calibration.restPositions.shoulder_L,
+      calibration.restPositions.thorax,
+      hScale,
+      'gh'
+    );
+    const scapR = computeClavicleWorldState(
+      'R',
+      pose,
+      kinematics.joints.thorax,
+      calibration.restPositions.shoulder_R,
+      calibration.restPositions.thorax,
+      hScale,
+      'gh'
     );
 
     const ulnaL = computeForearmTwistState(
@@ -493,6 +521,8 @@ function RealAnatomyModel({
       strains: curStrains,
       clavLState: clavL,
       clavRState: clavR,
+      scapLState: scapL,
+      scapRState: scapR,
       ulnaLState: ulnaL,
       ulnaRState: ulnaR,
       radLState: radL,
@@ -616,8 +646,15 @@ function RealAnatomyModel({
         if (b.kind === 'skin' && !layers.skin) return null;
         if (b.kind === 'bone' && !layers.skeleton) return null;
 
-        const clavState =
-          b.clavicleSide === 'L' ? clavLState : b.clavicleSide === 'R' ? clavRState : null;
+        const clavState = b.scapulaGh
+          ? b.clavicleSide === 'L'
+            ? scapLState
+            : scapRState
+          : b.clavicleSide === 'L'
+            ? clavLState
+            : b.clavicleSide === 'R'
+              ? clavRState
+              : null;
         const forearmState = b.forearmRole
           ? b.forearmRole.kind === 'ulna'
             ? b.forearmRole.side === 'L'
