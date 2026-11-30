@@ -405,7 +405,7 @@ export function ExercisePropsOverlay() {
       {propsConfig.showCablePulldown && (() => {
         const isRope = activePresetId === 'tricep_rope_pushdown_lockout';
         const gMid: Vec3 = [(gL[0] + gR[0]) * 0.5, (gL[1] + gR[1]) * 0.5, (gL[2] + gR[2]) * 0.5];
-        const pulleyAnchor: Vec3 = [0, isRope ? 1.85 : 2.28, isRope ? 0.34 : 0.22];
+        const pulleyAnchor: Vec3 = [0, isRope ? 1.85 : 2.28, isRope ? 0.34 : gMid[2]];
         const barSeg = computeSegmentTransform(gL, gR);
         const apex: Vec3 = [gMid[0], gMid[1] + 0.14, gMid[2] + 0.02];
         const cableSeg = computeSegmentTransform(isRope ? apex : gMid, pulleyAnchor);

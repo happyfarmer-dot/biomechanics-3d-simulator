@@ -667,10 +667,10 @@ function computeVertexJointPairAndWeight(
   }
 
   // If a torso/gluteal muscle extends below lumbar into the hip region
-  if (vy < hipY + 0.04) {
+  if (vy < hipY + SKIN_TUNING.hipTop) {
     const side = vx >= 0 ? 'L' : 'R';
     const hipId = `hip_${side}` as JointId;
-    const wHip = smoothstep(hipY + 0.04, hipY - 0.15, vy);
+    const wHip = smoothstep(hipY + SKIN_TUNING.hipTop, hipY - SKIN_TUNING.hipBottom, vy);
     return makePair('pelvis', hipId, wHip);
   }
 
