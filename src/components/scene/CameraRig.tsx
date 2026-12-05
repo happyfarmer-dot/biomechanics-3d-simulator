@@ -2,6 +2,7 @@ import { CameraControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { Vector3 } from 'three';
+import { ACTION_TRAJECTORIES, interpolatePoseSlerp } from '../../data/actionTrajectories';
 import { useSimStore } from '../../store/useSimStore';
 
 const _right = new Vector3();
@@ -10,7 +11,7 @@ const _forward = new Vector3();
 
 export function CameraRig() {
   const controlsRef = useRef<CameraControls>(null);
-  const { camera } = useThree();
+  const { camera, invalidate } = useThree();
   const focusedJointId = useSimStore((s) => s.focusedJointId);
   const setFocusedJoint = useSimStore((s) => s.setFocusedJoint);
   const isDraggingGizmo = useSimStore((s) => s.isDraggingGizmo);
@@ -50,6 +51,33 @@ export function CameraRig() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [setFocusedJoint]);
+
+  // Expose deterministic inspection hook for automated visual regression testing
+  useEffect(() => {
+    const api = {
+      getState: () => useSimStore.getState(),
+      applyPreset: (id: string, phase?: number, clearFocus = true) => {
+        const st = useSimStore.getState();
+        st.applyPreset(id);
+        if (clearFocus) useSimStore.getState().setFocusedJoint(null);
+        if (phase !== undefined && ACTION_TRAJECTORIES[id]) {
+          const pose = interpolatePoseSlerp(ACTION_TRAJECTORIES[id].keyframes, phase);
+          useSimStore.getState().setTrajectoryPose(pose);
+        }
+        invalidate();
+      },
+      setCamera: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
+        controlsRef.current?.setLookAt(px, py, pz, tx, ty, tz, false);
+        controlsRef.current?.update(0);
+        invalidate();
+      },
+      renderNow: () => invalidate(),
+    };
+    (window as unknown as { __BIOMECH_DEBUG__?: typeof api }).__BIOMECH_DEBUG__ = api;
+    return () => {
+      delete (window as unknown as { __BIOMECH_DEBUG__?: typeof api }).__BIOMECH_DEBUG__;
+    };
+  }, [invalidate]);
 
   // Smoothly animate camera when focusedJointId changes
   useEffect(() => {

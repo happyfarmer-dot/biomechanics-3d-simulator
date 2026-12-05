@@ -177,6 +177,7 @@ export function applyGpuDqsToMaterial(
         `#include <common>
 attribute vec2 aBoneIndex;
 attribute vec2 aBoneWeight;
+attribute float aLbsBlend;
 uniform vec4 uBoneDqReal[${MAX_DQS_BONES}];
 uniform vec4 uBoneDqDual[${MAX_DQS_BONES}];
 uniform float uHeightScale;
@@ -187,6 +188,11 @@ uniform vec4 uHandCurlR;
 
 vec3 dqRotateVec(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+vec3 dqTransformPoint(vec4 r, vec4 d, vec3 p) {
+  vec3 t = 2.0 * (r.w * d.xyz - d.w * r.xyz + cross(r.xyz, d.xyz));
+  return dqRotateVec(r, p) + t;
 }
 
 void computeBlendedDq(vec2 idx, vec2 w, out vec4 outR, out vec4 outD) {
@@ -257,14 +263,34 @@ vec4 dqsDual;
 computeBlendedDq(aBoneIndex, aBoneWeight, dqsReal, dqsDual);
 vec3 dqsRestPos = position;
 applyHandMuscleCurl(aBoneIndex, aBoneWeight, dqsRestPos, objectNormal);
-objectNormal = dqRotateVec(dqsReal, objectNormal);
+vec3 dqsNorm = dqRotateVec(dqsReal, objectNormal);
+if (aLbsBlend > 0.001 && aBoneWeight.y > 0.0001 && aBoneWeight.x > 0.0001) {
+  int i0n = int(aBoneIndex.x + 0.5);
+  int i1n = int(aBoneIndex.y + 0.5);
+  vec3 n0 = dqRotateVec(uBoneDqReal[i0n], objectNormal);
+  vec3 n1 = dqRotateVec(uBoneDqReal[i1n], objectNormal);
+  vec3 lbsNorm = normalize(n0 * aBoneWeight.x + n1 * aBoneWeight.y + vec3(1e-6));
+  objectNormal = normalize(mix(dqsNorm, lbsNorm, aLbsBlend) + vec3(1e-6));
+} else {
+  objectNormal = dqsNorm;
+}
 `
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vec3 dqsTrans = 2.0 * (dqsReal.w * dqsDual.xyz - dqsDual.w * dqsReal.xyz + cross(dqsReal.xyz, dqsDual.xyz));
-transformed = dqRotateVec(dqsReal, dqsRestPos * uHeightScale) + dqsTrans;
+vec3 scaledRestPos = dqsRestPos * uHeightScale;
+vec3 dqsPos = dqTransformPoint(dqsReal, dqsDual, scaledRestPos);
+if (aLbsBlend > 0.001 && aBoneWeight.y > 0.0001 && aBoneWeight.x > 0.0001) {
+  int i0p = int(aBoneIndex.x + 0.5);
+  int i1p = int(aBoneIndex.y + 0.5);
+  vec3 p0 = dqTransformPoint(uBoneDqReal[i0p], uBoneDqDual[i0p], scaledRestPos);
+  vec3 p1 = dqTransformPoint(uBoneDqReal[i1p], uBoneDqDual[i1p], scaledRestPos);
+  vec3 lbsPos = p0 * aBoneWeight.x + p1 * aBoneWeight.y;
+  transformed = mix(dqsPos, lbsPos, aLbsBlend);
+} else {
+  transformed = dqsPos;
+}
 `
       );
   };

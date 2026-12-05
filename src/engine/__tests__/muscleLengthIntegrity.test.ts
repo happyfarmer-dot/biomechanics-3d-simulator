@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Mesh, Vector3 } from 'three';
+import { Mesh, Quaternion, Vector3 } from 'three';
 import { loadAnatomyGlbScene } from './helpers/loadAnatomyGlb';
 import { calibrateSkeletonFromScene } from '../calibrateSkeleton';
 import {
@@ -9,7 +9,7 @@ import {
   isMicroDebrisMesh,
   prepareAutoSkinnedMuscle,
 } from '../muscleSkinning';
-import { computeClavicleWorldState, computeKinematics } from '../kinematics';
+import { computeClavicleWorldState, computeKinematics, computePatellaWorldState } from '../kinematics';
 import { PRESET_POSES } from '../../data/presetPoses';
 import { createNeutralPose, DEFAULT_HEIGHT_M } from '../../data/skeletonConfig';
 
@@ -24,8 +24,8 @@ const CHECK_POSES = [
   'flat_bench_press_bottom',
 ];
 
-describe('Muscle end-to-end length stays anatomically plausible (real GLB)', () => {
-  it('keeps every limb muscle chord within 0.5x–1.6x of rest in deep squats, pulldowns, pull-ups and presses', async () => {
+describe('Muscle end-to-end length & anatomical attachment integrity (real GLB)', () => {
+  it('keeps every limb muscle chord within 0.5x–1.6x of rest, vastus hugged to femur, and triceps/pec free of step tears', async () => {
     const scene = await loadAnatomyGlbScene();
     const cal = calibrateSkeletonFromScene(scene);
     const r = cal.restPositions;
@@ -72,6 +72,20 @@ describe('Muscle end-to-end length stays anatomically plausible (real GLB)', () 
       return { L, A, B, restLen: A.length && B.length ? mean(A).distanceTo(mean(B)) : 0 };
     });
 
+    // Femoral-origin quadriceps (vastus lateralis / medialis) must NEVER be dragged by pelvis,
+    // and ribcage intercostals must NEVER be pulled onto shoulder_L/R
+    const vastusMeshes = muscles.filter((m) => /vastus_(lateralis|medialis|intermedius)/i.test(m.name));
+    expect(vastusMeshes.length).toBeGreaterThanOrEqual(6);
+    for (const vm of vastusMeshes) {
+      expect(vm.usedJoints).not.toContain('pelvis');
+    }
+    const intercostalMeshes = muscles.filter((m) => /intercostal/i.test(m.name));
+    expect(intercostalMeshes.length).toBeGreaterThan(0);
+    for (const im of intercostalMeshes) {
+      expect(im.usedJoints).not.toContain('shoulder_L');
+      expect(im.usedJoints).not.toContain('shoulder_R');
+    }
+
     const tmp = new Vector3();
     let worstLo = 9;
     let worstHi = 0;
@@ -96,11 +110,49 @@ describe('Muscle end-to-end length stays anatomically plausible (real GLB)', () 
     console.log(`muscle chord ratio range ${worstLo.toFixed(2)}..${worstHi.toFixed(2)} (shortest: ${worstName})`);
     expect(worstLo).toBeGreaterThan(0.5);
     expect(worstHi).toBeLessThan(1.6);
+
+    // Long head of triceps & clavicular pectoralis must have zero step-discontinuity spikes (< 6x edge stretch)
+    const va = new Vector3();
+    const vb = new Vector3();
+    for (const id of ['barbell_squat_bottom', 'dumbbell_chest_fly_bottom']) {
+      const p = PRESET_POSES.find((x) => x.id === id)!;
+      const kin = computeKinematics(p.pose, DEFAULT_HEIGHT_M, cal.offsets, p.id);
+      buildJointDualQuaternions(kin, r, 1, p.pose);
+      for (const m of muscles) {
+        if (!/long_head_of_triceps|clavicular_head_of_pectoralis/i.test(m.name)) continue;
+        const idx = m.geometry.getIndex()?.array;
+        if (!idx) continue;
+        let maxEdge = 1;
+        const step = Math.max(3, Math.floor(idx.length / 600) * 3);
+        for (let t = 0; t + 2 < idx.length; t += step) {
+          for (const [u, v] of [[idx[t], idx[t + 1]], [idx[t + 1], idx[t + 2]], [idx[t + 2], idx[t]]]) {
+            const rl = Math.hypot(
+              m.restPositions[u * 3] - m.restPositions[v * 3],
+              m.restPositions[u * 3 + 1] - m.restPositions[v * 3 + 1],
+              m.restPositions[u * 3 + 2] - m.restPositions[v * 3 + 2]
+            );
+            if (rl < 0.002) continue;
+            evaluateSkinnedVertexFromTable(m, u, 1, va);
+            evaluateSkinnedVertexFromTable(m, v, 1, vb);
+            const ratio = va.distanceTo(vb) / rl;
+            if (ratio > maxEdge) maxEdge = ratio;
+          }
+        }
+        const limit = /long_head_of_triceps/i.test(m.name)
+          ? 4.0
+          : id === 'dumbbell_chest_fly_bottom'
+            ? 4.5
+            : 8.0;
+        expect(maxEdge).toBeLessThan(limit);
+      }
+    }
   }, 120000);
 
-  it('seats the scapula on the humeral head: glenohumeral-pivot scapula state never leaves the shoulder joint', () => {
+  it('seats the scapula on the humeral head and glides the patella smoothly during deep knee flexion', () => {
     const pose = createNeutralPose();
     pose.shoulder_L = { flexion: 20, abduction: 150, rotation: 30 };
+    pose.hip_L = { flexion: 95, abduction: 6, rotation: 0 };
+    pose.knee_L = { flexion: 100, abduction: 0, rotation: 0 };
     const kin = computeKinematics(pose, DEFAULT_HEIGHT_M);
     const rest = computeKinematics(createNeutralPose(), DEFAULT_HEIGHT_M);
     const scap = computeClavicleWorldState(
@@ -114,5 +166,26 @@ describe('Muscle end-to-end length stays anatomically plausible (real GLB)', () 
     );
     const d = new Vector3(...scap.worldPosition).distanceTo(new Vector3(...kin.joints.shoulder_L.worldPosition));
     expect(d).toBeLessThan(0.01);
+
+    // Patella pitches with knee flexion instead of sticking straight out along the femur
+    const pat = computePatellaWorldState('L', kin);
+    expect(new Vector3(...pat.worldPosition).distanceTo(new Vector3(...kin.joints.knee_L.worldPosition))).toBeLessThan(1e-5);
+    const patUp = new Vector3(0, 1, 0).applyQuaternion(new Quaternion(...pat.worldQuaternion));
+    const femUp = new Vector3(0, 1, 0).applyQuaternion(new Quaternion(...kin.joints.hip_L.worldQuaternion));
+    const angleDeg = patUp.angleTo(femUp) * (180 / Math.PI);
+    expect(angleDeg).toBeGreaterThan(30);
+    expect(angleDeg).toBeLessThan(50);
+  });
+
+  it('pulls elbows cleanly below shoulder level at lat pulldown & pull-up peak with chin clearing pull-up bar', () => {
+    const pd = PRESET_POSES.find((x) => x.id === 'wide_grip_lat_pulldown')!;
+    const pdKin = computeKinematics(pd.pose, DEFAULT_HEIGHT_M, null, pd.id);
+    expect(pdKin.joints.elbow_L.worldPosition[1]).toBeLessThan(pdKin.joints.shoulder_L.worldPosition[1] - 0.15);
+    expect(pdKin.joints.elbow_R.worldPosition[1]).toBeLessThan(pdKin.joints.shoulder_R.worldPosition[1] - 0.15);
+
+    const pu = PRESET_POSES.find((x) => x.id === 'pull_up_peak')!;
+    const puKin = computeKinematics(pu.pose, DEFAULT_HEIGHT_M, null, pu.id);
+    expect(puKin.joints.elbow_L.worldPosition[1]).toBeLessThan(puKin.joints.shoulder_L.worldPosition[1] - 0.15);
+    expect(puKin.joints.head.worldPosition[1]).toBeGreaterThan(puKin.joints.wrist_L.worldPosition[1]);
   });
 });

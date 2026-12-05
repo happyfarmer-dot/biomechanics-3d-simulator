@@ -18,6 +18,9 @@ export function SceneCanvas() {
   const [externalGlbActive, setExternalGlbActive] = useState(false);
   const setShowJointHandles = useSimStore((s) => s.setShowJointHandles);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const isCapture =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('capture') === '1';
 
   return (
     <div
@@ -41,8 +44,9 @@ export function SceneCanvas() {
       )}
 
       <Canvas
-        shadows
-        dpr={[1, 1.5]}
+        frameloop={isCapture ? 'demand' : 'always'}
+        shadows={!isCapture}
+        dpr={isCapture ? 1 : [1, 1.5]}
         camera={{ position: [1.55, 1.35, 2.35], fov: 42, near: 0.01, far: 50 }}
         onPointerMissed={(e) => {
           const down = pointerDownPosRef.current;

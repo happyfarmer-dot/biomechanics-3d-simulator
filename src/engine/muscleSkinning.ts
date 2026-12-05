@@ -20,6 +20,8 @@ export interface SkinnedMuscleData {
   jointAIndices: Uint8Array;
   jointBIndices: Uint8Array;
   weightsB: Float32Array;
+  /** Per-vertex LBS blend factor (0 = pure DQS, 1 = pure LBS for fan/sheet axilla & adductor muscles) */
+  lbsBlend: Float32Array;
   /** Flattened [x, y, z] rest world position at height = 1.75m */
   restPositions: Float32Array;
   restNormals: Float32Array;
@@ -377,15 +379,66 @@ const ROTATOR_CUFF_KEYWORDS = [
   'teres minor',
 ];
 
+const SCAPULA_TO_THORAX_KEYWORDS = [
+  'trapezius',
+  'rhomboid',
+  'levator_scapula',
+  'levator scapula',
+  'serratus_anterior',
+  'serratus anterior',
+  'pectoralis_minor',
+  'pectoralis minor',
+  'subclavius',
+];
+
 const AXILLA_BOUNDARY_KEYWORDS = [
   'latissimus',
   'pectoralis',
   'serratus',
   'teres_major',
   'teres major',
+  'coracobrachialis',
   'trapezius',
   'rhomboid',
+  'levator_scapula',
   'subclavius',
+];
+
+const FEMORAL_ORIGIN_THIGH_KEYWORDS = [
+  'vastus_lateralis',
+  'vastus lateralis',
+  'vastus_medialis',
+  'vastus medialis',
+  'vastus_intermedius',
+  'vastus intermedius',
+  'short_head_of_biceps_femoris',
+  'short head of biceps femoris',
+];
+
+const TIBIAL_ORIGIN_LOWER_LEG_KEYWORDS = [
+  'soleus',
+  'tibialis_anterior',
+  'tibialis anterior',
+  'tibialis_posterior',
+  'tibialis posterior',
+  'fibularis_',
+  'peroneus',
+  'extensor_digitorum',
+  'extensor_hallucis',
+  'flexor_digitorum',
+  'flexor_hallucis',
+];
+
+const HIP_ADDUCTOR_KEYWORDS = [
+  'adductor_longus',
+  'adductor longus',
+  'adductor_brevis',
+  'adductor brevis',
+  'adductor_magnus',
+  'adductor magnus',
+  'adductor_minimus',
+  'adductor minimus',
+  'pectineus',
 ];
 
 interface VertexBonePair {
@@ -394,23 +447,29 @@ interface VertexBonePair {
   jALogical: JointId;
   jBLogical: JointId;
   wB: number;
+  lbsBlend?: number;
 }
 
-function makePair(jA: JointId, jB: JointId, wB: number): VertexBonePair {
+function makePair(jA: JointId, jB: JointId, wB: number, lbsBlend: number = 0): VertexBonePair {
   return {
     jAIdx: JOINT_TO_INDEX[jA],
     jBIdx: JOINT_TO_INDEX[jB],
     jALogical: jA,
     jBLogical: jB,
     wB,
+    lbsBlend,
   };
 }
 
 /**
- * Unified 3D continuous spatial weight field for the shoulder-axilla region
- * (thorax / scapula [clavicle_L|R] / shoulder_L|R).
- * Shared across both arm and torso zones so chest, back, deltoid, and rotator cuff
- * muscles deform seamlessly without hard plane cutoffs.
+ * Unified 3D anatomical weight field for the shoulder girdle and axilla region
+ * (thorax / scapula [clavicle_L|R] / humerus [shoulder_L|R]):
+ * - Scapula-to-thorax muscles (trapezius, rhomboids, levator scapulae, serratus anterior, pec minor)
+ *   blend thorax -> scapula ONLY (never pulled onto the 150° raised humerus).
+ * - Deltoid & rotator cuff blend scapula -> humerus cleanly around the glenohumeral joint.
+ * - Axilla fan/sheet muscles (latissimus dorsi, pectoralis major, teres major, coracobrachialis)
+ *   converge tightly toward the proximal humeral insertion and use LBS blending (lbsBlend = 1.0)
+ *   so they stretch tautly from ribcage to humerus without DQS 75° circular bat-wing bulging.
  */
 function computeShoulderAxillaWeightField(
   vx: number,
@@ -421,16 +480,14 @@ function computeShoulderAxillaWeightField(
   meshNameLower: string
 ): VertexBonePair {
   const shId = `shoulder_${side}` as JointId;
-  const elId = `elbow_${side}` as JointId;
   const clavIdx = side === 'L' ? CLAVICLE_L_INDEX : CLAVICLE_R_INDEX;
   const sh = r[shId];
-  const el = r[elId];
   const sx = Math.abs(sh[0]);
   const absX = Math.abs(vx);
 
   // 1. Deltoid: C1 continuous 3D projection from acromion/clavicle (scapula node) to deltoid tuberosity (humerus)
   if (meshNameLower.includes('deltoid')) {
-    const acromionX = sh[0] * 0.82;
+    const acromionX = sh[0] * 0.80;
     const acromionY = sh[1] + 0.05;
     const acromionZ = sh[2];
     const tuberosityX = sh[0] * 1.12;
@@ -449,16 +506,17 @@ function computeShoulderAxillaWeightField(
       jBIdx: JOINT_TO_INDEX[shId],
       jALogical: 'thorax',
       jBLogical: shId,
-      wB: smoothstep(0.04, 0.92, t),
+      wB: smoothstep(0.06, 0.90, t),
+      lbsBlend: 0,
     };
   }
 
   // 2. Rotator cuff (supraspinatus, infraspinatus, subscapularis, teres minor):
-  // Driven between scapula (clavicle_L/R) and humerus (shoulder_L/R) along medial-to-humeral-head axis
+  // Scapular fossa stays seated on scapula (clavIdx); lateral tendon transitions smoothly onto humeral head
   if (ROTATOR_CUFF_KEYWORDS.some((kw) => meshNameLower.includes(kw))) {
-    const scapX = sh[0] * 0.42;
+    const scapX = sh[0] * 0.44;
     const scapY = sh[1] - 0.015;
-    const scapZ = sh[2] - 0.03;
+    const scapZ = sh[2] - 0.04;
     const dx = sh[0] - scapX;
     const dy = sh[1] - scapY;
     const dz = sh[2] - scapZ;
@@ -472,42 +530,126 @@ function computeShoulderAxillaWeightField(
       jBIdx: JOINT_TO_INDEX[shId],
       jALogical: 'thorax',
       jBLogical: shId,
-      wB: smoothstep(0.22, 0.92, t),
+      wB: smoothstep(0.45, 0.92, t),
+      lbsBlend: 0.25,
     };
   }
 
-  // 3. Unified wider 3D continuous Gaussian humerus-axis field for thoracohumeral / axilla muscles
-  // Widened 11.5 cm falloff prevents abrupt creases/tearing in pectorals & lats during overhead lifts
-  const hx = (sh[0] + el[0]) * 0.55;
-  const hy = (sh[1] + el[1]) * 0.48;
-  const hz = (sh[2] + el[2]) * 0.5;
-  const abx = hx - sh[0];
-  const aby = hy - sh[1];
-  const abz = hz - sh[2];
-  const abLenSq = abx * abx + aby * aby + abz * abz;
-  const tSeg =
-    abLenSq > 1e-8
-      ? clamp(((vx - sh[0]) * abx + (vy - sh[1]) * aby + (vz - sh[2]) * abz) / abLenSq, 0, 1)
-      : 0;
-  const cx = sh[0] + abx * tSeg;
-  const cy = sh[1] + aby * tSeg;
-  const cz = sh[2] + abz * tSeg;
-  const dHumerus = Math.hypot(vx - cx, vy - cy, vz - cz);
+  // 3. Scapula-to-thorax muscles (trapezius, rhomboids, levator scapulae, serratus anterior, pec minor):
+  // NEVER attach to the humerus — blend thorax -> scapula (clavIdx) so muscles smoothly cover the moving scapula
+  if (SCAPULA_TO_THORAX_KEYWORDS.some((kw) => meshNameLower.includes(kw))) {
+    if (meshNameLower.includes('serratus_anterior') || meshNameLower.includes('serratus anterior')) {
+      const wScap =
+        smoothstep(sh[1] - 0.17, sh[1] - 0.02, vy) *
+        smoothstep(0.01, -0.09, vz) *
+        smoothstep(sx * 0.30, sx * 0.78, absX);
+      return {
+        jAIdx: JOINT_TO_INDEX.thorax,
+        jBIdx: clavIdx,
+        jALogical: 'thorax',
+        jBLogical: 'thorax',
+        wB: wScap,
+        lbsBlend: 0.85,
+      };
+    }
+    if (meshNameLower.includes('pectoralis_minor') || meshNameLower.includes('pectoralis minor')) {
+      const wCoracoid = smoothstep(sh[1] - 0.11, sh[1] + 0.01, vy);
+      return {
+        jAIdx: JOINT_TO_INDEX.thorax,
+        jBIdx: clavIdx,
+        jALogical: 'thorax',
+        jBLogical: 'thorax',
+        wB: wCoracoid,
+        lbsBlend: 0.85,
+      };
+    }
+    // Trapezius / Rhomboid / Levator scapulae / Subclavius: spine/thorax -> scapula lateral border/acromion
+    const wScap = smoothstep(sx * 0.25, sx * 0.82, absX) * smoothstep(sh[1] - 0.22, sh[1] - 0.04, vy);
+    return {
+      jAIdx: JOINT_TO_INDEX.thorax,
+      jBIdx: clavIdx,
+      jALogical: 'thorax',
+      jBLogical: 'thorax',
+      wB: wScap,
+      lbsBlend: 0.85,
+    };
+  }
+
+  // 4. Teres major: scapula inferior-lateral border -> proximal humerus (LBS prevents armpit wing bulge)
+  if (meshNameLower.includes('teres_major') || meshNameLower.includes('teres major')) {
+    const origX = sh[0] * 0.56;
+    const origY = sh[1] - 0.12;
+    const origZ = sh[2] - 0.07;
+    const insX = sh[0];
+    const insY = sh[1] - 0.05;
+    const insZ = sh[2];
+    const dx = insX - origX;
+    const dy = insY - origY;
+    const dz = insZ - origZ;
+    const lenSq = dx * dx + dy * dy + dz * dz;
+    const t =
+      lenSq > 1e-6
+        ? clamp(((vx - origX) * dx + (vy - origY) * dy + (vz - origZ) * dz) / lenSq, 0, 1)
+        : 0;
+    return {
+      jAIdx: clavIdx,
+      jBIdx: JOINT_TO_INDEX[shId],
+      jALogical: 'thorax',
+      jBLogical: shId,
+      wB: smoothstep(0.15, 0.90, t),
+      lbsBlend: 1.0,
+    };
+  }
+
+  // 5. Coracobrachialis: coracoid process (scapula) -> mid-humerus
+  if (meshNameLower.includes('coracobrachialis')) {
+    const t = smoothstep(sh[1] + 0.01, sh[1] - 0.13, vy);
+    return {
+      jAIdx: clavIdx,
+      jBIdx: JOINT_TO_INDEX[shId],
+      jALogical: 'thorax',
+      jBLogical: shId,
+      wB: t,
+      lbsBlend: 0.85,
+    };
+  }
+
+  // 6. Pectoralis major (clavicular / sternocostal / abdominal): converges onto anterior proximal humerus
+  if (meshNameLower.includes('pectoralis')) {
+    const insX = sh[0];
+    const insY = sh[1] - 0.045;
+    const insZ = sh[2] + 0.015;
+    const dIns = Math.hypot(vx - insX, vy - insY, vz - insZ);
+    const isClavHead = meshNameLower.includes('clavicular');
+    const wArm =
+      Math.exp(-Math.pow(dIns / (isClavHead ? 0.11 : 0.10), 2)) *
+      smoothstep(sx * 0.36, sx * 0.96, absX) *
+      smoothstep(sh[1] - 0.20, sh[1] - 0.04, vy);
+    return makePair('thorax', shId, wArm, 1.0);
+  }
+
+  // 7. Latissimus dorsi & general thoracohumeral axilla fold:
+  // Back/ribcage belly stays flat on thorax; only the upper-lateral converging tendon near the
+  // proximal humeral insertion blends onto shoulder_L/R using LBS (zero circular bat-wing bulge!)
+  const insX = sh[0];
+  const insY = sh[1] - 0.05;
+  const insZ = sh[2] - 0.01;
+  const dIns = Math.hypot(vx - insX, vy - insY, vz - insZ);
   const wArm =
-    Math.exp(-Math.pow(dHumerus / SKIN_TUNING.gaussian, 2)) *
-    smoothstep(sh[1] - 0.24, sh[1] - 0.01, vy) *
-    smoothstep(sx * 0.28, sx * 0.90, absX);
-  return makePair('thorax', shId, wArm);
+    Math.exp(-Math.pow(dIns / SKIN_TUNING.gaussian, 2)) *
+    smoothstep(sh[1] - 0.17, sh[1] - 0.04, vy) *
+    smoothstep(sx * 0.45, sx * 0.96, absX);
+  return makePair('thorax', shId, wArm, 1.0);
 }
 
 /** Tunable skinning blend-band widths (metres). Exported so audits can sweep them. */
 export const SKIN_TUNING = {
-  kneeBand: 0.14,
+  kneeBand: 0.06,
   elbowBand: 0.055,
-  hipTop: 0.07,
-  hipBottom: 0.24,
+  hipTop: 0.055,
+  hipBottom: 0.095,
   ankleBand: 0.025,
-  gaussian: 0.13,
+  gaussian: 0.095,
 };
 
 function computeVertexJointPairAndWeight(
@@ -519,8 +661,8 @@ function computeVertexJointPairAndWeight(
   meshNameLower: string = '',
   isMedialOriginMesh: boolean = false
 ): VertexBonePair {
-  const TRANSITION_M = SKIN_TUNING.kneeBand; // transition band for knee
-  const ELBOW_TRANSITION_M = SKIN_TUNING.elbowBand; // transition band for elbow hinge
+  const TRANSITION_M = SKIN_TUNING.kneeBand; // anatomical ±6cm transition band at knee
+  const ELBOW_TRANSITION_M = SKIN_TUNING.elbowBand; // strict ±5.5cm transition band for elbow hinge
   const DISTAL_TRANSITION_M = SKIN_TUNING.ankleBand; // strict ±2.5cm transition band for wrist & ankle
 
   if (zone === 'leg_L' || zone === 'leg_R') {
@@ -530,27 +672,77 @@ function computeVertexJointPairAndWeight(
     const ankleId = `ankle_${side}` as JointId;
 
     const hipY = r[hipId][1];
+    const hipAbsX = Math.abs(r[hipId][0]);
     const kneeY = r[kneeId][1];
     const ankleY = r[ankleId][1];
+    const absX = Math.abs(vx);
 
     // 0. Foot sole / plantar guard: below ankleY - 0.025m is 100% bound to ankle
     if (vy < ankleY - DISTAL_TRANSITION_M) {
       return makePair(kneeId, ankleId, 1.0);
     }
 
-    // 1. Pelvic-Hip gluteal origin pinning with smooth 19cm transition
+    // 1. Strictly tibial/fibular-origin lower-leg muscles (soleus, tibialis, fibularis, toe extensors/flexors):
+    // NEVER cross the knee joint — stay 100% glued to knee (tibia) above the ankle band!
+    if (TIBIAL_ORIGIN_LOWER_LEG_KEYWORDS.some((kw) => meshNameLower.includes(kw))) {
+      const wAnkle = smoothstep(ankleY + DISTAL_TRANSITION_M, ankleY - DISTAL_TRANSITION_M, vy);
+      return makePair(kneeId, ankleId, wAnkle);
+    }
+
+    // 2. Gastrocnemius: calf belly belongs to tibia (knee); only proximal femoral condyle heads transition to hip
+    if (meshNameLower.includes('gastrocnemius')) {
+      if (vy >= kneeY - 0.015) {
+        const wKnee = smoothstep(kneeY + 0.075, kneeY - 0.015, vy);
+        return makePair(hipId, kneeId, wKnee);
+      }
+      const wAnkle = smoothstep(ankleY + DISTAL_TRANSITION_M, ankleY - DISTAL_TRANSITION_M, vy);
+      return makePair(kneeId, ankleId, wAnkle);
+    }
+
+    // 3. Strictly femoral-origin thigh muscles (vastus lateralis/medialis/intermedius, short head biceps femoris):
+    // NEVER cross the hip joint — stay 100% glued to hip (femur) proximally so the white femur never pops out in squats!
+    if (FEMORAL_ORIGIN_THIGH_KEYWORDS.some((kw) => meshNameLower.includes(kw))) {
+      if (vy >= kneeY - 0.04) {
+        const wKnee = smoothstep(kneeY + 0.055, kneeY - 0.035, vy);
+        return makePair(hipId, kneeId, wKnee);
+      }
+      const wAnkle = smoothstep(ankleY + DISTAL_TRANSITION_M, ankleY - DISTAL_TRANSITION_M, vy);
+      return makePair(kneeId, ankleId, wAnkle);
+    }
+
+    // 4. Hip adductors & pectineus: fan from medial pubis (pelvis) laterally onto the femur (hip)
+    if (HIP_ADDUCTOR_KEYWORDS.some((kw) => meshNameLower.includes(kw))) {
+      const wLat = smoothstep(0.022, hipAbsX * 1.02, absX);
+      const wVert = smoothstep(hipY + 0.02, hipY - 0.16, vy);
+      const wHip = clamp(Math.max(wLat, wVert * 0.85), 0, 1);
+      return makePair('pelvis', hipId, wHip, 0.75);
+    }
+
+    // 5. Glutes & TFL: wrap pelvis iliac crest -> proximal femur / IT band
+    if (meshNameLower.includes('tensor_fasciae')) {
+      const wHip = smoothstep(hipY + 0.07, hipY - 0.18, vy);
+      return makePair('pelvis', hipId, wHip, 0.35);
+    }
+    if (meshNameLower.includes('gluteus')) {
+      const wHip = smoothstep(hipY + 0.06, hipY - 0.12, vy);
+      const lbs = meshNameLower.includes('gluteus_maximus') ? 0.35 : 0;
+      return makePair('pelvis', hipId, wHip, lbs);
+    }
+
+    // 6. Biarticular & general thigh muscles (rectus femoris, sartorius, hamstrings, gracilis):
+    // Tight anatomical hip transition so the entire mid-thigh belly stays tightly aligned along the femur shaft
     if (vy >= hipY - SKIN_TUNING.hipBottom) {
       const wHip = smoothstep(hipY + SKIN_TUNING.hipTop, hipY - SKIN_TUNING.hipBottom, vy);
       return makePair('pelvis', hipId, wHip);
     }
 
-    // 2. Mid-thigh down to Knee transition (strict ±5.5cm around kneeY)
+    // 7. Mid-thigh down to Knee transition (strict ±6cm around kneeY)
     if (vy >= kneeY - TRANSITION_M) {
       const wKnee = smoothstep(kneeY + TRANSITION_M, kneeY - TRANSITION_M, vy);
       return makePair(hipId, kneeId, wKnee);
     }
 
-    // 3. Lower leg down to Ankle + Foot virtual segment (strict ±2.5cm around ankleY)
+    // 8. Lower leg down to Ankle + Foot virtual segment (strict ±2.5cm around ankleY)
     const wAnkle = smoothstep(ankleY + DISTAL_TRANSITION_M, ankleY - DISTAL_TRANSITION_M, vy);
     return makePair(kneeId, ankleId, wAnkle);
   }
@@ -566,21 +758,23 @@ function computeVertexJointPairAndWeight(
     const sh = r[shId];
     const el = r[elId];
     const wr = r[wrId];
-    const sx = Math.abs(sh[0]);
-    const absX = Math.abs(vx);
 
     const isDeltoid = meshNameLower.includes('deltoid');
     const isRotatorCuff = ROTATOR_CUFF_KEYWORDS.some((kw) => meshNameLower.includes(kw));
     const isAxillaMuscle = AXILLA_BOUNDARY_KEYWORDS.some((kw) => meshNameLower.includes(kw));
 
-    // 1. Unified 3D shoulder-axilla spatial weight field (deltoid, rotator cuff, axilla/medial-origin muscles)
-    if (
-      isDeltoid ||
-      isRotatorCuff ||
-      isAxillaMuscle ||
-      isMedialOriginMesh ||
-      (absX < sx - 0.02 && vy > el[1] + ELBOW_TRANSITION_M)
-    ) {
+    // 1. Unified 3D shoulder-axilla spatial weight field (ONLY true shoulder/axilla/medial-origin muscles;
+    // never apply a hard absX plane cutoff to triceps/biceps which caused 25x tears on long head of triceps!)
+    if (isDeltoid || isRotatorCuff || isAxillaMuscle || isMedialOriginMesh) {
+      // Lower/medial latissimus dorsi extending down into the waist/lumbar stays cleanly on torso spine
+      if (meshNameLower.includes('latissimus') && vy < sh[1] - 0.17) {
+        const lumbarY = r.lumbar[1];
+        const thoraxY = r.thorax[1];
+        if (vy <= lumbarY + 0.04) {
+          return makePair('pelvis', 'lumbar', smoothstep(lumbarY - 0.04, lumbarY + 0.04, vy));
+        }
+        return makePair('lumbar', 'thorax', smoothstep(thoraxY - 0.06, thoraxY + 0.02, vy));
+      }
       return computeShoulderAxillaWeightField(vx, vy, vz, side, r, meshNameLower);
     }
 
@@ -636,7 +830,7 @@ function computeVertexJointPairAndWeight(
     return makePair('neck', 'head', wHead);
   }
 
-  // Torso (pelvis -> lumbar -> thorax -> neck/head or shoulder-axilla field)
+  // Torso (pelvis -> lumbar -> thorax -> neck/head or shoulder-axilla/scapula field)
   const lumbarY = r.lumbar[1];
   const thoraxY = r.thorax[1];
   const neckY = r.neck[1];
@@ -646,24 +840,36 @@ function computeVertexJointPairAndWeight(
   const sh = r[`shoulder_${shSide}` as JointId];
   const sx = Math.abs(sh[0]);
   const absX = Math.abs(vx);
-
-  // Unified 3D shoulder-axilla field for wide chest/back/scapular muscles in torso zone
-  if (vy > lumbarY && vy > sh[1] - 0.24 && absX >= sx * 0.28) {
-    const shPair = computeShoulderAxillaWeightField(vx, vy, vz, shSide, r, meshNameLower);
-    if (shPair.wB > 1e-4) {
-      return shPair;
-    }
-  }
-
-  // Continuous neck transition for upper trapezius / splenius extending above thoraxTopY
   const thoraxTopY = Math.min(neckY - 0.07, thoraxY + 0.16);
-  if (vy > thoraxTopY && absX < sx - 0.04) {
+
+  const isChestOrShoulderMesh =
+    meshNameLower.includes('pectoralis') ||
+    meshNameLower.includes('subclavius') ||
+    meshNameLower.includes('deltoid') ||
+    meshNameLower.includes('latissimus');
+
+  // Continuous neck transition ONLY for neck / upper-back muscles (never hijack clavicular pectoralis major!)
+  if (!isChestOrShoulderMesh && vy > thoraxTopY && absX < sx * 0.42) {
     if (vy <= neckY) {
       const wNeck = smoothstep(thoraxTopY, neckY, vy);
       return makePair('thorax', 'neck', wNeck);
     }
     const wHead = smoothstep(neckY, headY - 0.03, vy);
     return makePair('neck', 'head', wHead);
+  }
+
+  const isShoulderGirdleMesh =
+    meshNameLower.includes('deltoid') ||
+    ROTATOR_CUFF_KEYWORDS.some((kw) => meshNameLower.includes(kw)) ||
+    AXILLA_BOUNDARY_KEYWORDS.some((kw) => meshNameLower.includes(kw));
+
+  // Unified 3D shoulder-axilla / scapula field ONLY for muscles that actually attach to the scapula or humerus
+  // (never pull ribcage intercostals, obliques, or erector spinae onto the moving arm!)
+  if (isShoulderGirdleMesh && vy > lumbarY && vy > sh[1] - 0.22 && absX >= sx * 0.25) {
+    const shPair = computeShoulderAxillaWeightField(vx, vy, vz, shSide, r, meshNameLower);
+    if (shPair.wB > 1e-4) {
+      return shPair;
+    }
   }
 
   // If a torso/gluteal muscle extends below lumbar into the hip region
@@ -704,6 +910,7 @@ export function prepareAutoSkinnedMuscle(
   const jointAIndices = new Uint8Array(count);
   const jointBIndices = new Uint8Array(count);
   const weightsB = new Float32Array(count);
+  const lbsBlend = new Float32Array(count);
   const restPositions = new Float32Array(count * 3);
   const restNormals = new Float32Array(count * 3);
 
@@ -759,6 +966,7 @@ export function prepareAutoSkinnedMuscle(
     jointAIndices[i] = pair.jAIdx;
     jointBIndices[i] = pair.jBIdx;
     weightsB[i] = pair.wB;
+    lbsBlend[i] = pair.lbsBlend ?? 0;
     usedSet.add(pair.jALogical);
     usedSet.add(pair.jBLogical);
 
@@ -878,7 +1086,7 @@ export function prepareAutoSkinnedMuscle(
     }
   }
 
-  // Write static GPU DQS attributes (aBoneIndex, aBoneWeight) onto the cloned geometry!
+  // Write static GPU DQS/LBS attributes (aBoneIndex, aBoneWeight, aLbsBlend) onto the cloned geometry!
   const aBoneIndex = new Float32Array(count * 2);
   const aBoneWeight = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
@@ -891,6 +1099,7 @@ export function prepareAutoSkinnedMuscle(
   }
   geo.setAttribute('aBoneIndex', new Float32BufferAttribute(aBoneIndex, 2));
   geo.setAttribute('aBoneWeight', new Float32BufferAttribute(aBoneWeight, 2));
+  geo.setAttribute('aLbsBlend', new Float32BufferAttribute(lbsBlend, 1));
 
   const usedJoints = Array.from(usedSet);
   const primaryJoint = usedJoints[0] ?? 'pelvis';
@@ -922,6 +1131,7 @@ export function prepareAutoSkinnedMuscle(
     jointAIndices,
     jointBIndices,
     weightsB,
+    lbsBlend,
     restPositions,
     restNormals,
     restLength,
@@ -1092,9 +1302,31 @@ export function buildJointDualQuaternions(
   );
 }
 
+function transformPointBySingleDQ(base: number, vx: number, vy: number, vz: number): [number, number, number] {
+  const rx = _jointDQ[base];
+  const ry = _jointDQ[base + 1];
+  const rz = _jointDQ[base + 2];
+  const rw = _jointDQ[base + 3];
+  const dx = _jointDQ[base + 4];
+  const dy = _jointDQ[base + 5];
+  const dz = _jointDQ[base + 6];
+  const dw = _jointDQ[base + 7];
+  const tx = 2 * (-dw * rx + dx * rw - dy * rz + dz * ry);
+  const ty = 2 * (-dw * ry + dx * rz + dy * rw - dz * rx);
+  const tz = 2 * (-dw * rz - dx * ry + dy * rx + dz * rw);
+  const cx1 = ry * vz - rz * vy + rw * vx;
+  const cy1 = rz * vx - rx * vz + rw * vy;
+  const cz1 = rx * vy - ry * vx + rw * vz;
+  return [
+    vx + 2 * (ry * cz1 - rz * cy1) + tx,
+    vy + 2 * (rz * cx1 - rx * cz1) + ty,
+    vz + 2 * (rx * cy1 - ry * cx1) + tz,
+  ];
+}
+
 /**
- * Evaluates a single skinned vertex's world position using the currently built _jointDQ table.
- * Used for zero-GC anchor-only strain computation when full-mesh skinning runs on GPU.
+ * Evaluates a single skinned vertex's world position using the currently built _jointDQ table,
+ * matching the GPU hybrid DQS/LBS shader exactly.
  */
 export function evaluateSkinnedVertexFromTable(
   data: SkinnedMuscleData,
@@ -1106,6 +1338,7 @@ export function evaluateSkinnedVertexFromTable(
   const baseB = data.jointBIndices[vertexIndex] * 8;
   const wB = data.weightsB[vertexIndex];
   const wA = 1 - wB;
+  const lbs = data.lbsBlend[vertexIndex] ?? 0;
 
   let rx = _jointDQ[baseA];
   let ry = _jointDQ[baseA + 1];
@@ -1159,11 +1392,22 @@ export function evaluateSkinnedVertexFromTable(
   const cy1 = rz * vx - rx * vz + rw * vy;
   const cz1 = rx * vy - ry * vx + rw * vz;
 
-  return out.set(
-    vx + 2 * (ry * cz1 - rz * cy1) + tx,
-    vy + 2 * (rz * cx1 - rx * cz1) + ty,
-    vz + 2 * (rx * cy1 - ry * cx1) + tz
-  );
+  let px = vx + 2 * (ry * cz1 - rz * cy1) + tx;
+  let py = vy + 2 * (rz * cx1 - rx * cz1) + ty;
+  let pz = vz + 2 * (rx * cy1 - ry * cx1) + tz;
+
+  if (lbs > 1e-3 && wB > 1e-4 && wA > 1e-4) {
+    const pA = transformPointBySingleDQ(baseA, vx, vy, vz);
+    const pB = transformPointBySingleDQ(baseB, vx, vy, vz);
+    const lx = pA[0] * wA + pB[0] * wB;
+    const ly = pA[1] * wA + pB[1] * wB;
+    const lz = pA[2] * wA + pB[2] * wB;
+    px = px + (lx - px) * lbs;
+    py = py + (ly - py) * lbs;
+    pz = pz + (lz - pz) * lbs;
+  }
+
+  return out.set(px, py, pz);
 }
 
 /**
@@ -1186,8 +1430,8 @@ export function restoreRestMuscleVertices(data: SkinnedMuscleData): void {
 }
 
 /**
- * Updates auto-skinned muscle vertices in-place using Dual Quaternion Skinning (DQS).
- * Guarantees zero volume collapse and shortest-path antipodal sign handling.
+ * Updates auto-skinned muscle vertices in-place using hybrid Dual Quaternion / Linear Blend Skinning.
+ * Guarantees zero volume collapse at hinge joints and zero bulging bat-wing artifacts in axilla sheets.
  */
 export function updateSkinnedMuscleVertices(
   data: SkinnedMuscleData,
@@ -1206,6 +1450,7 @@ export function updateSkinnedMuscleVertices(
     jointAIndices,
     jointBIndices,
     weightsB,
+    lbsBlend,
     restPositions,
     restNormals,
   } = data;
@@ -1215,6 +1460,7 @@ export function updateSkinnedMuscleVertices(
     const baseB = jointBIndices[i] * 8;
     const wB = weightsB[i];
     const wA = 1 - wB;
+    const lbs = lbsBlend[i] ?? 0;
 
     const rAx = _jointDQ[baseA];
     const rAy = _jointDQ[baseA + 1];
@@ -1293,12 +1539,22 @@ export function updateSkinnedMuscleVertices(
     const cy1 = rz * vx - rx * vz + rw * vy;
     const cz1 = rx * vy - ry * vx + rw * vz;
 
-    posAttr.setXYZ(
-      i,
-      vx + 2 * (ry * cz1 - rz * cy1) + tx,
-      vy + 2 * (rz * cx1 - rx * cz1) + ty,
-      vz + 2 * (rx * cy1 - ry * cx1) + tz
-    );
+    let px = vx + 2 * (ry * cz1 - rz * cy1) + tx;
+    let py = vy + 2 * (rz * cx1 - rx * cz1) + ty;
+    let pz = vz + 2 * (rx * cy1 - ry * cx1) + tz;
+
+    if (lbs > 1e-3 && wB > 1e-4 && wA > 1e-4) {
+      const pA = transformPointBySingleDQ(baseA, vx, vy, vz);
+      const pB = transformPointBySingleDQ(baseB, vx, vy, vz);
+      const lx = pA[0] * wA + pB[0] * wB;
+      const ly = pA[1] * wA + pB[1] * wB;
+      const lz = pA[2] * wA + pB[2] * wB;
+      px = px + (lx - px) * lbs;
+      py = py + (ly - py) * lbs;
+      pz = pz + (lz - pz) * lbs;
+    }
+
+    posAttr.setXYZ(i, px, py, pz);
 
     if (normAttr) {
       const nx = restNormals[i3];

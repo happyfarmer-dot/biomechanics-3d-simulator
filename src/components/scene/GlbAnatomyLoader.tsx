@@ -22,7 +22,12 @@ import {
   updateGpuDqsHandCurl,
   updateGpuDqsUniforms,
 } from '../../engine/gpuDqsShader';
-import { computeClavicleWorldState, computeForearmTwistState } from '../../engine/kinematics';
+import {
+  computeClavicleWorldState,
+  computeForearmTwistState,
+  computePatellaWorldState,
+  getSternoclavicularRestPivot,
+} from '../../engine/kinematics';
 import {
   computeHandPhalanxTransforms,
   getPresetHandGripModes,
@@ -123,6 +128,8 @@ interface BoneBinding {
   clavicleSide?: 'L' | 'R';
   /** scapula/acromion/coracoid follow the glenohumeral-pivot scapula state; clavicle follows the SC-pivot state */
   scapulaGh?: boolean;
+  /** patella glides along the femoral trochlear groove at ~58% of knee flexion about the knee joint center */
+  patellaSide?: 'L' | 'R';
   forearmRole?: { side: 'L' | 'R'; kind: 'ulna' | 'radius' };
   handKey?: string;
   localOffset: Vec3;
@@ -297,17 +304,26 @@ function RealAnatomyModel({
           kind === 'bone' && CLAVICLE_SCAPULA_KEYWORDS.some((kw) => nl.includes(kw));
         let clavicleSide: 'L' | 'R' | undefined;
         let scapulaGh = false;
+        let patellaSide: 'L' | 'R' | undefined;
         let forearmRole: { side: 'L' | 'R'; kind: 'ulna' | 'radius' } | undefined;
         let restAnchor: Vec3 = calibration.restPositions[jointId];
 
         if (isClavicleOrScapula) {
           clavicleSide = normX >= 0 ? 'L' : 'R';
           const shRest = calibration.restPositions[`shoulder_${clavicleSide}` as JointId];
-          const sign = clavicleSide === 'L' ? 1 : -1;
           scapulaGh = !nl.includes('clavic');
           restAnchor = scapulaGh
             ? [shRest[0], shRest[1], shRest[2]]
-            : [sign * 0.025, shRest[1] + 0.015, shRest[2] + 0.02];
+            : getSternoclavicularRestPivot(clavicleSide, shRest);
+        } else if (kind === 'bone' && nl.includes('patella')) {
+          patellaSide = jointId.endsWith('_R')
+            ? 'R'
+            : jointId.endsWith('_L')
+              ? 'L'
+              : normX >= 0
+                ? 'L'
+                : 'R';
+          restAnchor = calibration.restPositions[`knee_${patellaSide}` as JointId];
         } else if (kind === 'bone' && (nl.includes('ulna') || nl.includes('radius'))) {
           const fSide: 'L' | 'R' = jointId.endsWith('_R')
             ? 'R'
@@ -356,6 +372,7 @@ function RealAnatomyModel({
           jointId,
           clavicleSide,
           scapulaGh,
+          patellaSide,
           forearmRole,
           handKey,
           localOffset,
@@ -418,6 +435,8 @@ function RealAnatomyModel({
     clavRState,
     scapLState,
     scapRState,
+    patellaLState,
+    patellaRState,
     ulnaLState,
     ulnaRState,
     radLState,
@@ -462,6 +481,9 @@ function RealAnatomyModel({
       hScale,
       'gh'
     );
+
+    const patellaL = computePatellaWorldState('L', kinematics);
+    const patellaR = computePatellaWorldState('R', kinematics);
 
     const ulnaL = computeForearmTwistState(
       'L',
@@ -523,12 +545,14 @@ function RealAnatomyModel({
       clavRState: clavR,
       scapLState: scapL,
       scapRState: scapR,
+      patellaLState: patellaL,
+      patellaRState: patellaR,
       ulnaLState: ulnaL,
       ulnaRState: ulnaR,
       radLState: radL,
       radRState: radR,
     };
-  }, [muscleBindings, kinematics, heightM, hScale, pose, calibration.restPositions, gpuDqsUniforms]);
+  }, [muscleBindings, kinematics, heightM, hScale, pose, calibration.restPositions, gpuDqsUniforms, activePresetId]);
 
   // Display metric for heatmap (geometric strain vs active tension)
   const displayMetrics = useMemo(() => {
@@ -655,6 +679,12 @@ function RealAnatomyModel({
             : b.clavicleSide === 'R'
               ? clavRState
               : null;
+        const patellaState =
+          b.patellaSide === 'L'
+            ? patellaLState
+            : b.patellaSide === 'R'
+              ? patellaRState
+              : null;
         const forearmState = b.forearmRole
           ? b.forearmRole.kind === 'ulna'
             ? b.forearmRole.side === 'L'
@@ -667,14 +697,18 @@ function RealAnatomyModel({
         const j = kinematics.joints[b.jointId];
         const worldPosition = clavState
           ? clavState.worldPosition
-          : forearmState
-            ? forearmState.worldPosition
-            : j.worldPosition;
+          : patellaState
+            ? patellaState.worldPosition
+            : forearmState
+              ? forearmState.worldPosition
+              : j.worldPosition;
         const worldQuaternion = clavState
           ? clavState.worldQuaternion
-          : forearmState
-            ? forearmState.worldQuaternion
-            : j.worldQuaternion;
+          : patellaState
+            ? patellaState.worldQuaternion
+            : forearmState
+              ? forearmState.worldQuaternion
+              : j.worldQuaternion;
 
         const isGhosted = Boolean(activeMacroSet && !activeMacroSet.has(b.jointId));
         const material =

@@ -438,14 +438,25 @@ export function computeKinematics(
 }
 
 export const SCAPULA_TUNING = {
-  maxDeg: { sc: 17, gh: 40 },
-  rate: { sc: 0.17, gh: 0.4 },
+  maxDeg: { sc: 8, gh: 16 },
+  rate: { sc: 0.12, gh: 0.18 },
 };
 
 /**
- * Scapulohumeral Rhythm (classic ~2:1 approximation):
- * When shoulder abduction or flexion exceeds 30 deg, the clavicle/scapula
- * elevates and upward-rotates at ~28% of the excess angle.
+ * Computes the anatomical sternoclavicular (SC) pivot in normalized rest coordinates
+ * matching the medial head of the GLB clavicle bone.
+ */
+export function getSternoclavicularRestPivot(side: 'L' | 'R', shoulderRestPos: Vec3): Vec3 {
+  const sign = side === 'L' ? 1 : -1;
+  return [sign * 0.015, shoulderRestPos[1] + 0.014, shoulderRestPos[2] + 0.068];
+}
+
+/**
+ * Scapulohumeral Rhythm:
+ * When shoulder abduction or flexion exceeds 30 deg, the clavicle elevates about the
+ * anterior sternoclavicular joint ('sc') and the scapula rotates about the glenohumeral
+ * center ('gh') while hugging the curved thoracic wall (positive anterior protraction
+ * so the inferior angle never wings backward through the back muscles or out the axilla).
  */
 export function computeClavicleWorldState(
   side: 'L' | 'R',
@@ -462,17 +473,17 @@ export function computeClavicleWorldState(
   const sign = side === 'L' ? 1 : -1;
 
   const thoraxQuat = new Quaternion(...thorax.worldQuaternion);
-  _eulerZxy.set(0, -sign * clavDeg * 0.25 * DEG2RAD, sign * clavDeg * DEG2RAD, 'ZXY');
+  // For 'gh' scapula, +sign Y rotation tilts the medial/inferior border anteriorly (+Z) so it hugs
+  // the barrel of the ribcage instead of winging backward through the trapezius.
+  const yTiltDeg = pivot === 'gh' ? sign * clavDeg * 0.18 : -sign * clavDeg * 0.12;
+  _eulerZxy.set(0, yTiltDeg * DEG2RAD, sign * clavDeg * DEG2RAD, 'ZXY');
   const localQuat = new Quaternion().setFromEuler(_eulerZxy);
   const worldQuat = thoraxQuat.clone().multiply(localQuat);
 
-  // Sternoclavicular pivot near medial clavicle
-  // 'sc': sternoclavicular pivot (clavicle bone). 'gh': glenohumeral centre (scapula bone + scapular/rotator-cuff
-  // muscles) so the glenoid stays seated on the humeral head instead of swinging ~7 cm about the SC joint.
   const pivotRest: Vec3 =
     pivot === 'gh'
       ? [shoulderRestPos[0], shoulderRestPos[1], shoulderRestPos[2]]
-      : [sign * 0.025, shoulderRestPos[1] + 0.015, shoulderRestPos[2] + 0.02];
+      : getSternoclavicularRestPivot(side, shoulderRestPos);
   const tRestX = thoraxRestPos ? thoraxRestPos[0] : 0;
   const tRestY = thoraxRestPos ? thoraxRestPos[1] : 1.239;
   const tRestZ = thoraxRestPos ? thoraxRestPos[2] : 0;
@@ -491,6 +502,28 @@ export function computeClavicleWorldState(
     worldPosition: worldPos,
     worldQuaternion: [worldQuat.x, worldQuat.y, worldQuat.z, worldQuat.w],
     restPosition: pivotRest,
+  };
+}
+
+/**
+ * Patellofemoral gliding kinematics (van Eijden et al. 1986; Buff et al. 1988):
+ * The patella is tethered to the tibial tuberosity via the patellar tendon and glides
+ * smoothly along the femoral trochlear groove about the knee joint center so it stays
+ * flush with the bent knee contour instead of jutting forward off the distal femur.
+ */
+export function computePatellaWorldState(
+  side: 'L' | 'R',
+  kinematics: KinematicsResult
+): { worldPosition: Vec3; worldQuaternion: Quat } {
+  const hipJ = kinematics.joints[`hip_${side}` as JointId];
+  const kneeJ = kinematics.joints[`knee_${side}` as JointId];
+  const qHip = new Quaternion(...hipJ.worldQuaternion);
+  const qKnee = new Quaternion(...kneeJ.worldQuaternion);
+  if (qHip.dot(qKnee) < 0) qKnee.set(-qKnee.x, -qKnee.y, -qKnee.z, -qKnee.w);
+  const qPat = qHip.slerp(qKnee, 0.38).normalize();
+  return {
+    worldPosition: kneeJ.worldPosition,
+    worldQuaternion: [qPat.x, qPat.y, qPat.z, qPat.w],
   };
 }
 
