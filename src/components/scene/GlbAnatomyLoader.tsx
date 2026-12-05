@@ -42,9 +42,9 @@ import {
   prepareAutoSkinnedMuscle,
   type SkinnedMuscleData,
 } from '../../engine/muscleSkinning';
+import { evaluateMuscleDisplayMetrics } from '../../engine/muscleActivationEngine';
 import {
   buildMuscleStrainSummary,
-  computeActiveTensionScore,
   computeMuscleStrainFromDqsTable,
   createMuscleStrainTracker,
   getStrainHeatmapVisual,
@@ -174,6 +174,8 @@ function RealAnatomyModel({
   const activePresetId = useSimStore((s) => s.activePresetId);
   const kinematics = useSimStore((s) => s.kinematics);
   const loads = useSimStore((s) => s.loads);
+  const forces = useSimStore((s) => s.forces);
+  const dynamicLoadFactor = useSimStore((s) => s.dynamicLoadFactor);
   const heightM = useSimStore((s) => s.heightM);
   const layers = useSimStore((s) => s.layers);
   const focusedJointId = useSimStore((s) => s.focusedJointId);
@@ -554,34 +556,70 @@ function RealAnatomyModel({
     };
   }, [muscleBindings, kinematics, heightM, hScale, pose, calibration.restPositions, gpuDqsUniforms, activePresetId]);
 
-  // Display metric for heatmap (geometric strain vs active tension)
-  const displayMetrics = useMemo(() => {
-    const out = new Float32Array(muscleBindings.length);
+  const { muscleMeshNames, muscleSideHints } = useMemo(() => {
+    const names: string[] = new Array(muscleBindings.length);
+    const hints: Array<'L' | 'R' | undefined> = new Array(muscleBindings.length);
     for (let i = 0; i < muscleBindings.length; i++) {
-      const gStrain = strains[i] ?? 0;
-      out[i] =
-        muscleStrainSubMode === 'activeTension'
-          ? computeActiveTensionScore(gStrain, loads[muscleBindings[i].jointId])
-          : gStrain;
+      const m = muscleBindings[i];
+      names[i] = m.name;
+      hints[i] =
+        m.skinned.zone === 'arm_L' || m.skinned.zone === 'leg_L'
+          ? 'L'
+          : m.skinned.zone === 'arm_R' || m.skinned.zone === 'leg_R'
+          ? 'R'
+          : undefined;
     }
-    return out;
-  }, [muscleBindings, strains, muscleStrainSubMode, loads]);
+    return { muscleMeshNames: names, muscleSideHints: hints };
+  }, [muscleBindings]);
+
+  // Display metric for heatmap (active biomechanical recruitment vs true geometric strain)
+  const displayMetrics = useMemo(() => {
+    return evaluateMuscleDisplayMetrics({
+      meshNames: muscleMeshNames,
+      sideHints: muscleSideHints,
+      geometricStrains: strains,
+      subMode: muscleStrainSubMode,
+      activePresetId,
+      pose,
+      loads,
+      forces,
+      dynamicLoadFactor,
+    });
+  }, [
+    muscleMeshNames,
+    muscleSideHints,
+    strains,
+    muscleStrainSubMode,
+    activePresetId,
+    pose,
+    loads,
+    forces,
+    dynamicLoadFactor,
+  ]);
 
   // Sync top contracting & stretching summary to store when heatmap mode is active
   useEffect(() => {
     if (muscleEffectMode !== 'strain') return;
     const entries: Array<{ zhName: string; name: string; strain: number }> = [];
+    const isActiveMode = muscleStrainSubMode === 'activeTension';
     for (let i = 0; i < muscleBindings.length; i++) {
       const t = muscleBindings[i].tracker;
-      if (t.skip) continue;
+      if (t.isDebris) continue;
+      if (!isActiveMode && t.skip) continue;
       entries.push({
         name: t.name,
         zhName: t.zhName,
         strain: displayMetrics[i] ?? 0,
       });
     }
-    setMuscleStrainSummary(buildMuscleStrainSummary(entries));
-  }, [muscleEffectMode, muscleBindings, displayMetrics, setMuscleStrainSummary]);
+    setMuscleStrainSummary(buildMuscleStrainSummary(entries, muscleStrainSubMode));
+  }, [
+    muscleEffectMode,
+    muscleStrainSubMode,
+    muscleBindings,
+    displayMetrics,
+    setMuscleStrainSummary,
+  ]);
 
   const activeMacroSet = useMemo(() => {
     if (!focusedJointId) return null;
@@ -798,6 +836,9 @@ function RealAnatomyModel({
             }
           }
 
+          const isFasciaOverlay =
+            muscleEffectMode === 'strain' && m.name.toLowerCase().includes('fascia');
+
           return (
             <mesh
               key={`muscle_${m.name}_${idx}`}
@@ -805,7 +846,7 @@ function RealAnatomyModel({
               material={mat}
               frustumCulled={false}
               raycast={NOOP_RAYCAST}
-              visible
+              visible={!isFasciaOverlay}
             />
           );
         })}

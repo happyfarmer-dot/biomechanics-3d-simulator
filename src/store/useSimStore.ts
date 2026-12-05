@@ -302,7 +302,7 @@ export const useSimStore = create<SimState>((set, get) => ({
   autoBalanceStanding: true,
   showJointHandles: false,
   muscleEffectMode: 'anatomy',
-  muscleStrainSubMode: 'geometric',
+  muscleStrainSubMode: 'activeTension',
   dynamicLoadFactor: 1.0,
   sexProfile: 'male',
   romToleranceBoost: false,
