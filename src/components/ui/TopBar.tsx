@@ -54,6 +54,8 @@ export function TopBar() {
   const resetPose = useSimStore((s) => s.resetPose);
   const interactionMode = useSimStore((s) => s.interactionMode);
   const setInteractionMode = useSimStore((s) => s.setInteractionMode);
+  const appMode = useSimStore((s) => s.appMode);
+  const setAppMode = useSimStore((s) => s.setAppMode);
   const alerts = useSimStore((s) => s.alerts);
   const modelStatus = useSimStore((s) => s.modelStatus);
   const integrityReport = useSimStore((s) => s.integrityReport);
@@ -67,46 +69,84 @@ export function TopBar() {
   return (
     <>
       <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 border-b border-slate-800 bg-slate-950/95 px-2 backdrop-blur-md">
-        {/* 姿勢 / 施力 雙模式切換膠囊 */}
-        <div className="flex shrink-0 items-center rounded-full border border-slate-700/80 bg-slate-900 p-0.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setInteractionMode('pose')}
-            className={`flex items-center gap-0.5 rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
-              interactionMode === 'pose'
-                ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Move3d className="h-3 w-3" />
-            姿勢
-          </button>
-          <button
-            type="button"
-            onClick={() => setInteractionMode('force')}
-            className={`flex items-center gap-0.5 rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
-              interactionMode === 'force'
-                ? 'bg-red-500/25 text-red-200 border border-red-500/40'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <ArrowUpRight className="h-3 w-3" />
-            施力
-          </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* 解剖力學 / 680 動作百科 主模式切換 */}
+          <div className="flex shrink-0 items-center rounded-full border border-slate-700/80 bg-slate-900 p-0.5 text-[11px]">
+            <button
+              type="button"
+              data-testid="app-mode-anatomy"
+              onClick={() => setAppMode('anatomy')}
+              className={`rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
+                appMode === 'anatomy'
+                  ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              解剖力學
+            </button>
+            <button
+              type="button"
+              data-testid="app-mode-library680"
+              onClick={() => setAppMode('library680')}
+              className={`rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
+                appMode === 'library680'
+                  ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              680 百科
+            </button>
+          </div>
+
+          {/* 姿勢 / 施力 雙模式切換膠囊（僅解剖力學模式顯示） */}
+          {appMode === 'anatomy' && (
+            <div className="hidden sm:flex shrink-0 items-center rounded-full border border-slate-700/80 bg-slate-900 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setInteractionMode('pose')}
+                className={`flex items-center gap-0.5 rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
+                  interactionMode === 'pose'
+                    ? 'bg-sky-500/25 text-sky-200 border border-sky-500/40'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Move3d className="h-3 w-3" />
+                姿勢
+              </button>
+              <button
+                type="button"
+                onClick={() => setInteractionMode('force')}
+                className={`flex items-center gap-0.5 rounded-full px-2 py-1 font-medium transition-colors cursor-pointer ${
+                  interactionMode === 'force'
+                    ? 'bg-red-500/25 text-red-200 border border-red-500/40'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <ArrowUpRight className="h-3 w-3" />
+                施力
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* 情境／姿勢庫按鈕 */}
-        <button
-          type="button"
-          data-testid="open-preset-library-btn"
-          onClick={() => setPresetModalOpen(true)}
-          className="flex min-w-0 flex-1 max-w-[165px] items-center justify-between gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 hover:border-sky-500 focus:outline-none cursor-pointer"
-        >
-          <span className="truncate">
-            {PRESET_POSES.find((p) => p.id === activePresetId)?.name ?? '自訂姿勢'}
-          </span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-        </button>
+        {/* 情境／姿勢庫按鈕（解剖力學模式） */}
+        {appMode === 'anatomy' ? (
+          <button
+            type="button"
+            data-testid="open-preset-library-btn"
+            onClick={() => setPresetModalOpen(true)}
+            className="flex min-w-0 flex-1 max-w-[165px] items-center justify-between gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 hover:border-sky-500 focus:outline-none cursor-pointer"
+          >
+            <span className="truncate">
+              {PRESET_POSES.find((p) => p.id === activePresetId)?.name ?? '自訂姿勢'}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          </button>
+        ) : (
+          <div className="truncate text-[11px] font-medium text-emerald-300/90">
+            TalktoFit 3D · 680 動作開源庫（MIT）
+          </div>
+        )}
 
         <PresetLibraryModal open={presetModalOpen} onClose={() => setPresetModalOpen(false)} />
 

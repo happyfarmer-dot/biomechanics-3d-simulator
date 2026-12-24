@@ -14,6 +14,17 @@ const CATEGORY_TABS: Array<{ key: 'all' | PresetCategory; label: string }> = [
   { key: 'ergonomics', label: '工傷日常' },
 ];
 
+const MUSCLE_FILTER_CHIPS: Array<{ key: string; label: string; keywords: string[] }> = [
+  { key: 'all', label: '全肌群', keywords: [] },
+  { key: 'chest', label: '胸', keywords: ['胸'] },
+  { key: 'back', label: '背', keywords: ['背', '斜方', '菱形', '豎脊'] },
+  { key: 'shoulder', label: '肩', keywords: ['三角', '旋轉肌', '棘上', '棘下', '小圓', '肩胛'] },
+  { key: 'arm', label: '手臂', keywords: ['二頭', '三頭', '肱', '前臂', '腕'] },
+  { key: 'core', label: '核心', keywords: ['腹', '腰方', '前鋸'] },
+  { key: 'leg', label: '臀腿', keywords: ['股四頭', '臀', '膕繩', '內收', '髂腰'] },
+  { key: 'calf', label: '小腿', keywords: ['腓腸', '比目魚', '脛', '腓骨'] },
+];
+
 export function PresetLibraryModal({
   open,
   onClose,
@@ -23,20 +34,27 @@ export function PresetLibraryModal({
 }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'all' | PresetCategory>('all');
+  const [muscleChip, setMuscleChip] = useState('all');
   const activePresetId = useSimStore((s) => s.activePresetId);
   const applyPreset = useSimStore((s) => s.applyPreset);
+  const setAppMode = useSimStore((s) => s.setAppMode);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const chip = MUSCLE_FILTER_CHIPS.find((c) => c.key === muscleChip);
     return PRESET_POSES.filter((p) => {
       if (category !== 'all' && p.category !== category) return false;
+      if (chip && chip.keywords.length > 0) {
+        const hay = `${p.name} ${(p.targetMuscles ?? []).join(' ')}`;
+        if (!chip.keywords.some((kw) => hay.includes(kw))) return false;
+      }
       if (!q) return true;
       const inName = p.name.toLowerCase().includes(q);
       const inDesc = p.description.toLowerCase().includes(q);
       const inMuscles = (p.targetMuscles ?? []).some((m) => m.toLowerCase().includes(q));
       return inName || inDesc || inMuscles;
     });
-  }, [query, category]);
+  }, [query, category, muscleChip]);
 
   if (!open) return null;
 
@@ -59,8 +77,8 @@ export function PresetLibraryModal({
       <div
         style={{
           width: '100%',
-          maxWidth: '440px',
-          maxHeight: '82dvh',
+          maxWidth: '480px',
+          maxHeight: '84dvh',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -70,20 +88,32 @@ export function PresetLibraryModal({
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-4 py-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-100">運動姿勢庫（{PRESET_POSES.length} 種）</h2>
-            <p className="text-[11px] text-slate-400">選擇動作即時套用全身關節角度與生物力學負荷</p>
+            <h2 className="text-sm font-bold text-slate-100">解剖生物力學姿勢庫（{PRESET_POSES.length} 種）</h2>
+            <p className="text-[11px] text-slate-400">選擇動作即時套用 476 條獨立肌肉與力學負荷</p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="關閉"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAppMode('library680');
+                onClose();
+              }}
+              className="rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25 cursor-pointer"
+            >
+              680 動作百科 →
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="關閉"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="space-y-2.5 border-b border-slate-800 px-4 py-3">
+        <div className="space-y-2 border-b border-slate-800 px-4 py-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
@@ -112,6 +142,26 @@ export function PresetLibraryModal({
                   }`}
                 >
                   {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex gap-1 overflow-x-auto pb-0.5">
+            {MUSCLE_FILTER_CHIPS.map((c) => {
+              const active = muscleChip === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setMuscleChip(c.key)}
+                  className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50'
+                      : 'bg-slate-950/70 text-slate-400 border border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  {c.label}
                 </button>
               );
             })}

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { applyMistakeDelta, PRESET_MISTAKES } from '../data/presetMistakes';
 import { PRESET_POSES } from '../data/presetPoses';
 import {
   createNeutralPose,
@@ -54,6 +55,10 @@ interface SimState {
   showJointHandles: boolean;
   muscleEffectMode: 'anatomy' | 'strain';
   muscleStrainSubMode: 'geometric' | 'activeTension';
+  isolatedMuscleLabel: string | null;
+  playbackSpeed: number;
+  activeMistakeId: string | null;
+  appMode: 'anatomy' | 'library680';
   dynamicLoadFactor: number;
   sexProfile: 'male' | 'female';
   romToleranceBoost: boolean;
@@ -85,6 +90,10 @@ interface SimState {
   setShowJointHandles: (show: boolean) => void;
   setMuscleEffectMode: (mode: 'anatomy' | 'strain') => void;
   setMuscleStrainSubMode: (mode: 'geometric' | 'activeTension') => void;
+  setIsolatedMuscleLabel: (label: string | null) => void;
+  setPlaybackSpeed: (speed: number) => void;
+  setActiveMistakeId: (mistakeId: string | null) => void;
+  setAppMode: (mode: 'anatomy' | 'library680') => void;
   setDynamicLoadFactor: (factor: number) => void;
   setSexProfile: (sex: 'male' | 'female') => void;
   setRomToleranceBoost: (boost: boolean) => void;
@@ -303,6 +312,10 @@ export const useSimStore = create<SimState>((set, get) => ({
   showJointHandles: false,
   muscleEffectMode: 'anatomy',
   muscleStrainSubMode: 'activeTension',
+  isolatedMuscleLabel: null,
+  playbackSpeed: 1,
+  activeMistakeId: null,
+  appMode: 'anatomy',
   dynamicLoadFactor: 1.0,
   sexProfile: 'male',
   romToleranceBoost: false,
@@ -327,8 +340,49 @@ export const useSimStore = create<SimState>((set, get) => ({
   setUseTouchPad: (useTouchPad) => set({ useTouchPad }),
   setAutoBalanceStanding: (autoBalanceStanding) => set({ autoBalanceStanding }),
   setShowJointHandles: (showJointHandles) => set({ showJointHandles }),
-  setMuscleEffectMode: (muscleEffectMode) => set({ muscleEffectMode }),
-  setMuscleStrainSubMode: (muscleStrainSubMode) => set({ muscleStrainSubMode }),
+  setMuscleEffectMode: (muscleEffectMode) =>
+    set({
+      muscleEffectMode,
+      isolatedMuscleLabel: muscleEffectMode === 'anatomy' ? null : get().isolatedMuscleLabel,
+    }),
+  setMuscleStrainSubMode: (muscleStrainSubMode) =>
+    set({ muscleStrainSubMode, isolatedMuscleLabel: null }),
+  setIsolatedMuscleLabel: (isolatedMuscleLabel) => set({ isolatedMuscleLabel }),
+  setPlaybackSpeed: (speed) => set({ playbackSpeed: Math.max(0.25, Math.min(2, speed)) }),
+  setAppMode: (appMode) => set({ appMode }),
+  setActiveMistakeId: (mistakeId) => {
+    const s = get();
+    if (!s.activePresetId) {
+      set({ activeMistakeId: null });
+      return;
+    }
+    const preset = PRESET_POSES.find((p) => p.id === s.activePresetId);
+    const basePose = s.trajectoryBasePose ?? preset?.pose ?? s.pose;
+    const mistake = mistakeId
+      ? (PRESET_MISTAKES[s.activePresetId] ?? []).find((m) => m.id === mistakeId)
+      : undefined;
+    const nextPose = mistake ? applyMistakeDelta(basePose, mistake) : structuredClone(basePose);
+    const derived = evaluateAll(
+      nextPose,
+      s.forces,
+      s.heightM,
+      s.bodyMassKg,
+      s.includeGravity,
+      s.focusedJointId,
+      s.selectedJoint,
+      s.calibratedOffsets,
+      s.dynamicLoadFactor,
+      s.sexProfile,
+      s.romToleranceBoost,
+      s.activePresetId
+    );
+    set({
+      pose: nextPose,
+      trajectoryBasePose: basePose,
+      activeMistakeId: mistake ? mistake.id : null,
+      ...derived,
+    });
+  },
   setDynamicLoadFactor: (factor) => {
     const s = get();
     const dynamicLoadFactor = Math.max(1.0, Math.min(3.0, factor));
@@ -690,7 +744,7 @@ export const useSimStore = create<SimState>((set, get) => ({
     const s = get();
     const offsets = s.trajectoryJointOffsets;
     const hasOffsets = Object.keys(offsets).length > 0;
-    const finalPose: PoseMap = hasOffsets ? { ...basePose } : basePose;
+    let finalPose: PoseMap = hasOffsets ? { ...basePose } : basePose;
 
     if (hasOffsets) {
       const clampVal = (v: number, [min, max]: [number, number]) =>
@@ -705,6 +759,15 @@ export const useSimStore = create<SimState>((set, get) => ({
           abduction: clampVal(base.abduction + off.abduction, limits.abduction),
           rotation: clampVal(base.rotation + off.rotation, limits.rotation),
         };
+      }
+    }
+
+    if (s.activeMistakeId && s.activePresetId) {
+      const mistake = (PRESET_MISTAKES[s.activePresetId] ?? []).find(
+        (m) => m.id === s.activeMistakeId
+      );
+      if (mistake) {
+        finalPose = applyMistakeDelta(finalPose, mistake);
       }
     }
 
@@ -800,6 +863,8 @@ export const useSimStore = create<SimState>((set, get) => ({
       interactionMode: nextMode,
       selectedForceId: nextSelectedForce,
       activePresetId: presetId,
+      activeMistakeId: null,
+      isolatedMuscleLabel: null,
       trajectoryBasePose: clonedPose,
       trajectoryJointOffsets: {},
       ...derived,

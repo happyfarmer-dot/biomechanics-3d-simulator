@@ -1,16 +1,20 @@
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SceneCanvas } from './components/scene/SceneCanvas';
+import { ActionScrubber } from './components/ui/ActionScrubber';
 import { InjuryAlertOverlay } from './components/ui/InjuryAlertOverlay';
 import { InspectorPanel } from './components/ui/InspectorPanel';
-import { ActionScrubber } from './components/ui/ActionScrubber';
 import { JointTouchPad } from './components/ui/JointTouchPad';
 import { LayerToolbar } from './components/ui/LayerToolbar';
 import { MacroHUD } from './components/ui/MacroHUD';
 import { MuscleHeatmapHUD } from './components/ui/MuscleHeatmapHUD';
 import { SpatialForcePad } from './components/ui/SpatialForcePad';
+import { TalktoFitLibraryView } from './components/ui/TalktoFitLibraryView';
 import { TopBar } from './components/ui/TopBar';
+import { useSimStore } from './store/useSimStore';
 
 export function App() {
+  const appMode = useSimStore((s) => s.appMode);
+
   return (
     <ErrorBoundary>
       <div
@@ -19,15 +23,21 @@ export function App() {
       >
         <TopBar />
         <main className="relative flex-1 overflow-hidden">
-          <SceneCanvas />
-          <LayerToolbar />
-          <InjuryAlertOverlay />
-          <MacroHUD />
-          <MuscleHeatmapHUD />
-          <JointTouchPad />
-          <ActionScrubber />
-          <SpatialForcePad />
-          <InspectorPanel />
+          {appMode === 'library680' ? (
+            <TalktoFitLibraryView />
+          ) : (
+            <>
+              <SceneCanvas />
+              <LayerToolbar />
+              <InjuryAlertOverlay />
+              <MacroHUD />
+              <MuscleHeatmapHUD />
+              <JointTouchPad />
+              <ActionScrubber />
+              <SpatialForcePad />
+              <InspectorPanel />
+            </>
+          )}
         </main>
       </div>
     </ErrorBoundary>

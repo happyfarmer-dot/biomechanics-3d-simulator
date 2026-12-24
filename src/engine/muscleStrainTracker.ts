@@ -602,6 +602,24 @@ function normalizeSummaryLabel(
   return zhName;
 }
 
+export function matchesIsolatedMuscleLabel(
+  zhName: string,
+  isolatedLabel: string | null,
+  subMode: 'geometric' | 'activeTension',
+  strain: number
+): boolean {
+  if (!isolatedLabel) return true;
+  const normalized = normalizeSummaryLabel(zhName, subMode, strain);
+  if (normalized === isolatedLabel) return true;
+  if (isolatedLabel.startsWith('雙側')) {
+    const base = isolatedLabel.slice(2);
+    if (normalized === `左${base}` || normalized === `右${base}` || normalized === base) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Aggregates per-mesh strains into top 3 contracting/active and top 3 stretching muscle groups.
  * Automatically merges symmetric bilateral pairs (左X + 右X with matching sign & similar magnitude)

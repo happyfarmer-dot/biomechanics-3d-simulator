@@ -48,6 +48,7 @@ import {
   computeMuscleStrainFromDqsTable,
   createMuscleStrainTracker,
   getStrainHeatmapVisual,
+  matchesIsolatedMuscleLabel,
   type MuscleStrainTracker,
 } from '../../engine/muscleStrainTracker';
 import { runRigIntegrityCheck } from '../../engine/rigIntegrityCheck';
@@ -183,6 +184,7 @@ function RealAnatomyModel({
   const interactionMode = useSimStore((s) => s.interactionMode);
   const muscleEffectMode = useSimStore((s) => s.muscleEffectMode);
   const muscleStrainSubMode = useSimStore((s) => s.muscleStrainSubMode);
+  const isolatedMuscleLabel = useSimStore((s) => s.isolatedMuscleLabel);
   const setModelStatus = useSimStore((s) => s.setModelStatus);
   const setCalibratedOffsets = useSimStore((s) => s.setCalibratedOffsets);
   const setIntegrityReport = useSimStore((s) => s.setIntegrityReport);
@@ -811,11 +813,21 @@ function RealAnatomyModel({
           mat.depthWrite = !isTransparent;
 
           if (muscleEffectMode === 'strain') {
-            const metric = displayMetrics[idx] ?? 0;
+            const rawMetric = displayMetrics[idx] ?? 0;
+            const isMatched = matchesIsolatedMuscleLabel(
+              m.tracker.zhName,
+              isolatedMuscleLabel,
+              muscleStrainSubMode,
+              rawMetric
+            );
+            const metric = isMatched ? rawMetric : 0;
             const vis = getStrainHeatmapVisual(metric, tmpColor, tmpEmissive, 0);
             mat.color.copy(vis.color);
             mat.emissive.copy(vis.emissive);
-            mat.emissiveIntensity = vis.emissiveIntensity;
+            mat.emissiveIntensity =
+              isolatedMuscleLabel && isMatched && Math.abs(metric) > 0.03
+                ? Math.max(vis.emissiveIntensity, 0.52)
+                : vis.emissiveIntensity;
           } else {
             const stretch = stretchRatios[idx] ?? 1;
             const jointRisk = jointRiskMap[m.jointId];
