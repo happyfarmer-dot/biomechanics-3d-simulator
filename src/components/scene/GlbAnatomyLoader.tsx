@@ -185,6 +185,7 @@ function RealAnatomyModel({
   const muscleEffectMode = useSimStore((s) => s.muscleEffectMode);
   const muscleStrainSubMode = useSimStore((s) => s.muscleStrainSubMode);
   const isolatedMuscleLabel = useSimStore((s) => s.isolatedMuscleLabel);
+  const externalExercise = useSimStore((s) => s.externalExercise);
   const setModelStatus = useSimStore((s) => s.setModelStatus);
   const setCalibratedOffsets = useSimStore((s) => s.setCalibratedOffsets);
   const setIntegrityReport = useSimStore((s) => s.setIntegrityReport);
@@ -586,6 +587,7 @@ function RealAnatomyModel({
       loads,
       forces,
       dynamicLoadFactor,
+      externalTargets: externalExercise?.muscleTargets,
     });
   }, [
     muscleMeshNames,
@@ -597,6 +599,7 @@ function RealAnatomyModel({
     loads,
     forces,
     dynamicLoadFactor,
+    externalExercise,
   ]);
 
   // Sync top contracting & stretching summary to store when heatmap mode is active

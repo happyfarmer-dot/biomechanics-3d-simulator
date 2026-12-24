@@ -51,6 +51,8 @@ export function TopBar() {
   };
 
   const activePresetId = useSimStore((s) => s.activePresetId);
+  const externalExercise = useSimStore((s) => s.externalExercise);
+  const externalExerciseLoading = useSimStore((s) => s.externalExerciseLoading);
   const resetPose = useSimStore((s) => s.resetPose);
   const interactionMode = useSimStore((s) => s.interactionMode);
   const setInteractionMode = useSimStore((s) => s.setInteractionMode);
@@ -138,7 +140,11 @@ export function TopBar() {
             className="flex min-w-0 flex-1 max-w-[165px] items-center justify-between gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 hover:border-sky-500 focus:outline-none cursor-pointer"
           >
             <span className="truncate">
-              {PRESET_POSES.find((p) => p.id === activePresetId)?.name ?? '自訂姿勢'}
+              {externalExerciseLoading
+                ? '載入 3D 骨架重定向...'
+                : externalExercise && activePresetId === externalExercise.goodTrajectory.presetId
+                ? externalExercise.name
+                : PRESET_POSES.find((p) => p.id === activePresetId)?.name ?? '自訂姿勢'}
             </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           </button>

@@ -86,4 +86,40 @@ describe('Good Form vs Mistake Comparison & Single-Muscle Isolation', () => {
     expect(useSimStore.getState().activeMistakeId).toBeNull();
     expect(useSimStore.getState().isolatedMuscleLabel).toBeNull();
   });
+
+  it('maps TalktoFit catalog muscle shares into Z-Anatomy 476-muscle display metrics', async () => {
+    const { mapTalktoFitMusclesToTargets } = await import('../talktofitRetargeter');
+    const { evaluateMuscleDisplayMetrics } = await import('../muscleActivationEngine');
+    const { createNeutralPose } = await import('../../data/skeletonConfig');
+
+    const targets = mapTalktoFitMusclesToTargets([
+      { name: 'Chest', share: 1.0 },
+      { name: 'Triceps', share: 0.5 },
+      { name: 'Front delts', share: 0.45 },
+    ]);
+    expect(targets.some((t) => t.group === 'pec_mid' && t.intensity === 1.0)).toBe(true);
+    expect(targets.some((t) => t.group === 'triceps_lat_med')).toBe(true);
+    expect(targets.some((t) => t.group === 'delt_ant')).toBe(true);
+
+    const pose = createNeutralPose();
+    const kin = computeKinematics(pose, 1.75);
+    const loads = computeStatics(kin, [], { includeGravity: true });
+    const meshNames = [
+      'MUSCLE__shoulder_R__Sternocostal_head_of_pectoralis_major_muscle.r.001',
+      'MUSCLE__shoulder_R__Lateral_head_of_triceps_brachii.r.001',
+      'MUSCLE__knee_R__Vastus_lateralis_muscle.r.001',
+    ];
+    const metrics = evaluateMuscleDisplayMetrics({
+      meshNames,
+      geometricStrains: new Float32Array(meshNames.length),
+      subMode: 'activeTension',
+      activePresetId: 'ttf:barbell-bench-press',
+      pose,
+      loads,
+      externalTargets: targets,
+    });
+    expect(metrics[0]).toBeLessThan(-0.2);
+    expect(metrics[1]).toBeLessThan(-0.1);
+    expect(metrics[2]).toBe(0);
+  });
 });

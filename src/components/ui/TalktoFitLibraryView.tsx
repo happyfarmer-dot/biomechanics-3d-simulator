@@ -7,11 +7,13 @@ import {
   Pause,
   Play,
   Search,
+  Sparkles,
   User,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExercisePlayer, type Mistake, type Sex } from '../../lib/talktofit';
+import { useSimStore } from '../../store/useSimStore';
 
 const TALKTOFIT_DATA_URL =
   'https://cdn.jsdelivr.net/gh/cihataykas/talktofit-3d-exercises@main/data';
@@ -367,6 +369,18 @@ export function TalktoFitLibraryView() {
               <User className="h-3 w-3" />女
             </button>
           </div>
+
+          {currentExercise && (
+            <button
+              type="button"
+              data-testid="retarget-to-anatomy-btn"
+              onClick={() => void useSimStore.getState().loadExternalExercise(currentExercise)}
+              className="flex items-center gap-1 rounded-full border border-sky-400/60 bg-sky-500/25 px-3 py-1.5 text-[11px] font-semibold text-sky-100 shadow-lg backdrop-blur-md hover:bg-sky-500/35 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-sky-300" />
+              <span>套用至 476 條解剖肌肉模型</span>
+            </button>
+          )}
         </div>
 
         {/* 載入中提示 */}

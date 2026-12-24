@@ -10,12 +10,16 @@ export function MuscleHeatmapHUD() {
   const isolatedMuscleLabel = useSimStore((s) => s.isolatedMuscleLabel);
   const setIsolatedMuscleLabel = useSimStore((s) => s.setIsolatedMuscleLabel);
   const activePresetId = useSimStore((s) => s.activePresetId);
+  const externalExercise = useSimStore((s) => s.externalExercise);
   const summary = useSimStore((s) => s.muscleStrainSummary);
   const [summaryOpen, setSummaryOpen] = useState(true);
 
   if (muscleEffectMode !== 'strain') return null;
 
-  const hasActionScrubber = Boolean(activePresetId && ACTION_TRAJECTORIES[activePresetId]);
+  const hasActionScrubber = Boolean(
+    (activePresetId && ACTION_TRAJECTORIES[activePresetId]) ||
+      (externalExercise && activePresetId === externalExercise.goodTrajectory.presetId)
+  );
   const topCList = summary.topContracting.slice(0, 3);
   const topSList = summary.topStretching.slice(0, 2);
   const hasActive = topCList.length > 0 || topSList.length > 0;

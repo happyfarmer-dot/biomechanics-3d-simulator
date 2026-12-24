@@ -8,13 +8,35 @@ const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5];
 
 export function ActionScrubber() {
   const activePresetId = useSimStore((s) => s.activePresetId);
+  const externalExercise = useSimStore((s) => s.externalExercise);
   const playbackSpeed = useSimStore((s) => s.playbackSpeed);
   const setPlaybackSpeed = useSimStore((s) => s.setPlaybackSpeed);
   const activeMistakeId = useSimStore((s) => s.activeMistakeId);
   const setActiveMistakeId = useSimStore((s) => s.setActiveMistakeId);
 
-  const trajectory = activePresetId ? ACTION_TRAJECTORIES[activePresetId] : undefined;
-  const mistakes = activePresetId ? PRESET_MISTAKES[activePresetId] ?? [] : [];
+  const isExternal = Boolean(
+    externalExercise && activePresetId === externalExercise.goodTrajectory.presetId
+  );
+
+  const trajectory = isExternal && externalExercise
+    ? activeMistakeId && externalExercise.mistakeTrajectories[activeMistakeId]
+      ? externalExercise.mistakeTrajectories[activeMistakeId]
+      : externalExercise.goodTrajectory
+    : activePresetId
+    ? ACTION_TRAJECTORIES[activePresetId]
+    : undefined;
+
+  const mistakes = isExternal && externalExercise
+    ? externalExercise.mistakes
+        .filter((mk) => Boolean(externalExercise.mistakeTrajectories[mk.id]))
+        .map((mk) => ({
+          id: mk.id,
+          nameZh: mk.label,
+          descriptionZh: `已將 TalktoFit 開源「${mk.label}」錯誤軌跡重定向至 476 條解剖肌肉模型，可即時觀察關節力矩與受傷警示差異。`,
+        }))
+    : activePresetId
+    ? PRESET_MISTAKES[activePresetId] ?? []
+    : [];
   const activeMistake = mistakes.find((m) => m.id === activeMistakeId) ?? null;
 
   const [progress, setProgress] = useState(1);

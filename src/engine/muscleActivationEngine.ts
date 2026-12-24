@@ -1421,6 +1421,7 @@ export interface MuscleDisplayInput {
   loads: Record<JointId, JointLoadResult>;
   forces?: SpatialForce[];
   dynamicLoadFactor?: number;
+  externalTargets?: MuscleTargetSpec[];
 }
 
 /**
@@ -1428,9 +1429,9 @@ export interface MuscleDisplayInput {
  * 'geometric' (幾何伸長) heatmap sub-modes.
  *
  * - Debris / non-skeletal meshes ALWAYS evaluate to 0.
- * - In 'activeTension' mode with a recognized preset, activates the biomechanically
- *   verified prime movers, synergists, stabilizers, and stretched/overloaded muscles
- *   with live modulation from joint excursion and dynamicLoadFactor.
+ * - In 'activeTension' mode with a recognized preset (or retargeted external exercise),
+ *   activates the biomechanically verified prime movers, synergists, stabilizers, and
+ *   stretched/overloaded muscles with live modulation from joint excursion and dynamicLoadFactor.
  * - In 'activeTension' mode without a preset (free pose / custom forces), solves
  *   directional torque agonists per joint.
  * - In 'geometric' mode, returns true principal-axis geometric strain for real skeletal muscles.
@@ -1446,6 +1447,7 @@ export function evaluateMuscleDisplayMetrics(input: MuscleDisplayInput): Float32
     loads,
     forces = [],
     dynamicLoadFactor = 1.0,
+    externalTargets,
   } = input;
 
   const n = meshNames.length;
@@ -1463,7 +1465,12 @@ export function evaluateMuscleDisplayMetrics(input: MuscleDisplayInput): Float32
   }
 
   // --- subMode === 'activeTension' ---
-  const profile = activePresetId ? PRESET_MUSCLE_PROFILES[activePresetId] : undefined;
+  const nativeProfile = activePresetId ? PRESET_MUSCLE_PROFILES[activePresetId] : undefined;
+  const profile: PresetMuscleProfile | undefined =
+    nativeProfile ??
+    (externalTargets && externalTargets.length > 0
+      ? { targets: externalTargets, phaseFloor: 0.7 }
+      : undefined);
 
   // Special case: neutral_standing with user-added custom forces -> run free-pose torque solver
   const usePresetProfile = Boolean(

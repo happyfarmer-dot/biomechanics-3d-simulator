@@ -16,6 +16,11 @@ import type { MuscleStrainSummary } from '../engine/muscleStrainTracker';
 import type { RigIntegrityReport } from '../engine/rigIntegrityCheck';
 import { evaluateAllInjuries, getJointRiskMap } from '../engine/romEvaluator';
 import { computeStatics } from '../engine/staticsEngine';
+import {
+  loadRetargetedTalktoFitExercise,
+  type RetargetedExternalExercise,
+  type TalktoFitCatalogItem,
+} from '../engine/talktofitRetargeter';
 import type {
   AnatomicalAngles,
   InjuryAlert,
@@ -59,6 +64,8 @@ interface SimState {
   playbackSpeed: number;
   activeMistakeId: string | null;
   appMode: 'anatomy' | 'library680';
+  externalExercise: RetargetedExternalExercise | null;
+  externalExerciseLoading: boolean;
   dynamicLoadFactor: number;
   sexProfile: 'male' | 'female';
   romToleranceBoost: boolean;
@@ -94,6 +101,7 @@ interface SimState {
   setPlaybackSpeed: (speed: number) => void;
   setActiveMistakeId: (mistakeId: string | null) => void;
   setAppMode: (mode: 'anatomy' | 'library680') => void;
+  loadExternalExercise: (item: TalktoFitCatalogItem) => Promise<void>;
   setDynamicLoadFactor: (factor: number) => void;
   setSexProfile: (sex: 'male' | 'female') => void;
   setRomToleranceBoost: (boost: boolean) => void;
@@ -316,6 +324,8 @@ export const useSimStore = create<SimState>((set, get) => ({
   playbackSpeed: 1,
   activeMistakeId: null,
   appMode: 'anatomy',
+  externalExercise: null,
+  externalExerciseLoading: false,
   dynamicLoadFactor: 1.0,
   sexProfile: 'male',
   romToleranceBoost: false,
@@ -350,10 +360,84 @@ export const useSimStore = create<SimState>((set, get) => ({
   setIsolatedMuscleLabel: (isolatedMuscleLabel) => set({ isolatedMuscleLabel }),
   setPlaybackSpeed: (speed) => set({ playbackSpeed: Math.max(0.25, Math.min(2, speed)) }),
   setAppMode: (appMode) => set({ appMode }),
+  loadExternalExercise: async (item) => {
+    set({ externalExerciseLoading: true });
+    try {
+      const retargeted = await loadRetargetedTalktoFitExercise(item);
+      const s = get();
+      const midIdx = Math.floor(retargeted.goodTrajectory.keyframes.length * 0.5);
+      const initialPose = structuredClone(
+        retargeted.goodTrajectory.keyframes[midIdx]?.pose ??
+          retargeted.goodTrajectory.keyframes[0].pose
+      );
+      const presetId = retargeted.goodTrajectory.presetId;
+      const derived = evaluateAll(
+        initialPose,
+        [],
+        s.heightM,
+        s.bodyMassKg,
+        true,
+        null,
+        s.selectedJoint ?? 'knee_R',
+        s.calibratedOffsets,
+        s.dynamicLoadFactor,
+        s.sexProfile,
+        s.romToleranceBoost,
+        presetId
+      );
+      set({
+        appMode: 'anatomy',
+        pose: initialPose,
+        forces: [],
+        includeGravity: true,
+        focusedJointId: null,
+        activePresetId: presetId,
+        activeMistakeId: null,
+        isolatedMuscleLabel: null,
+        externalExercise: retargeted,
+        externalExerciseLoading: false,
+        trajectoryBasePose: initialPose,
+        trajectoryJointOffsets: {},
+        ...derived,
+      });
+    } catch {
+      set({ externalExerciseLoading: false });
+    }
+  },
   setActiveMistakeId: (mistakeId) => {
     const s = get();
     if (!s.activePresetId) {
       set({ activeMistakeId: null });
+      return;
+    }
+    // If an external retargeted TalktoFit exercise is active, switch to its retargeted mistake trajectory
+    if (s.externalExercise && s.activePresetId === s.externalExercise.goodTrajectory.presetId) {
+      const traj =
+        mistakeId && s.externalExercise.mistakeTrajectories[mistakeId]
+          ? s.externalExercise.mistakeTrajectories[mistakeId]
+          : s.externalExercise.goodTrajectory;
+      const midIdx = Math.floor(traj.keyframes.length * 0.5);
+      const nextPose = structuredClone(traj.keyframes[midIdx]?.pose ?? traj.keyframes[0].pose);
+      const derived = evaluateAll(
+        nextPose,
+        s.forces,
+        s.heightM,
+        s.bodyMassKg,
+        s.includeGravity,
+        s.focusedJointId,
+        s.selectedJoint,
+        s.calibratedOffsets,
+        s.dynamicLoadFactor,
+        s.sexProfile,
+        s.romToleranceBoost,
+        s.activePresetId
+      );
+      set({
+        pose: nextPose,
+        trajectoryBasePose: nextPose,
+        activeMistakeId: mistakeId && s.externalExercise.mistakeTrajectories[mistakeId] ? mistakeId : null,
+        ...derived,
+      });
       return;
     }
     const preset = PRESET_POSES.find((p) => p.id === s.activePresetId);
@@ -865,6 +949,7 @@ export const useSimStore = create<SimState>((set, get) => ({
       activePresetId: presetId,
       activeMistakeId: null,
       isolatedMuscleLabel: null,
+      externalExercise: null,
       trajectoryBasePose: clonedPose,
       trajectoryJointOffsets: {},
       ...derived,

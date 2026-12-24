@@ -109,7 +109,7 @@ export class Skin {
   private readonly paths = new Map<string, Path>()
   private readonly ramps = new Map<string, Float32Array>()
   private readonly joints: Joint[]
-  private readonly now: Float64Array
+  readonly now: Float64Array
   private readonly spans: Uint8Array
   private readonly bones: Uint8Array
   private readonly bind: Float32Array
